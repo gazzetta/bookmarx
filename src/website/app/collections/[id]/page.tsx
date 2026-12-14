@@ -70,8 +70,10 @@ export default function CollectionViewPage() {
         const defaultCollection = collections.collections.find(c => c.isDefault === 1)
         if (defaultCollection) {
           actualCollectionId = defaultCollection.id
-          // Update URL to actual ID without reloading
+          // Resolve the route before exposing import controls. Rendering them
+          // here lets the pending navigation discard a file or preview.
           router.replace(`/collections/${actualCollectionId}`, undefined)
+          return
         }
       }
 

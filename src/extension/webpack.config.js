@@ -60,7 +60,12 @@ module.exports = (env, argv) => {
                     },
                     { 
                         from: 'popup/index.html',
-                        to: 'popup/index.html'
+                        to: 'popup/index.html',
+                        transform(content) {
+                            return production
+                                ? content.toString().replace(/<!-- DEVELOPMENT_TOOLS_START -->[\s\S]*?<!-- DEVELOPMENT_TOOLS_END -->/, '')
+                                : content;
+                        }
                     },
                     ...(!production ? [{
                         from: 'popup/debug.html',

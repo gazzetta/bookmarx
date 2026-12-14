@@ -35,7 +35,8 @@ const ENGINE_OPTS: Record<Engine, Record<string, unknown>> = {
   chromium: {},
   msedge: { channel: 'msedge' },
   brave: { executablePath: process.env.BOOKMARX_BRAVE_EXE || 'C:/Program Files/BraveSoftware/Brave-Browser/Application/brave.exe' },
-  opera: { executablePath: process.env.BOOKMARX_OPERA_EXE || 'C:/Program Files (x86)/Opera/136.0.6008.80/opera.exe' },
+  // The stable launcher survives Opera's automatic version-directory changes.
+  opera: { executablePath: process.env.BOOKMARX_OPERA_EXE || 'C:/Program Files (x86)/Opera/opera.exe' },
   helium: { executablePath: process.env.BOOKMARX_HELIUM_EXE || path.join(os.homedir(), 'AppData/Local/imput/Helium/Application/chrome.exe') },
 };
 

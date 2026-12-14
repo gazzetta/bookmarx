@@ -12,7 +12,7 @@ export default function LegalPage({ title, sections = [], children }: { title: s
     </nav>
     <main className="max-w-3xl mx-auto px-6 py-12 lg:py-20">
       <h1 className="font-display text-4xl font-bold mb-4">{title}</h1>
-      <p className="mb-10 text-ink-500 dark:text-cream-400">Last updated: 14 October 2026</p>
+      <p className="mb-10 text-ink-500 dark:text-cream-400">Last updated: 19 October 2026</p>
       <div className="space-y-8 leading-relaxed [&_h2]:font-display [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:mb-3 [&_p]:mb-3 [&_a]:underline">
         {sections.map(section => <section key={section.heading}><h2>{section.heading}</h2>{section.paragraphs.map(text => <p key={text}>{text}</p>)}</section>)}
         {children}

@@ -2,6 +2,10 @@
 
 > Single source of truth for what gets tested, how, and by whom (automation vs. you, the human watching this session). When a test moves from manual → automated, update this doc in the same commit.
 
+> 14 December 2026: [current launch status and verification](LAUNCH-STATUS-2026-12-14.md) supersede the October checkpoint. Import navigation was fixed and rechecked, browser-test paths now survive Opera updates, and Firefox 162 completed the runtime probe. The extension is still unpublished; live deployment, redirect and provider acceptance work remains.
+
+> 19 October 2026: current release evidence and remaining acceptance gates are recorded in [the final release audit](FINAL-RELEASE-AUDIT-2026-10-19.md). Earlier counts and historical manual-only entries below are superseded by that report. Real Windows Edge/Brave/Opera/Helium hierarchy tests now run in `tests/extension/windows-matrix.spec.ts`; the installed Firefox runtime/root probe runs with `node tests/audit/firefox-probe.cjs`. Branded Chrome final-package installation, real Google consent and real PayPal acceptance still require human/provider interaction. Notification state and alarm delivery are automated; visible OS banners still depend on OS settings.
+
 ## 1. Product understanding (so tests model real users)
 
 ### What BookMarx is

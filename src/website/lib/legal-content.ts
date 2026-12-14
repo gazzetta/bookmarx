@@ -42,6 +42,10 @@ export const privacySections: LegalSection[] = [
   { heading: '8. Children and changes', paragraphs: [
     'BookMarx is not directed at children under 18. If you believe a child has provided information, contact us so we can investigate.',
     'We update this notice when our practices change and provide additional notice where a material change or the law requires it.'
+  ] },
+  { heading: '9. Chrome Web Store Limited Use', paragraphs: [
+    'Our use and transfer of information received from Google APIs, including browser bookmark information, adheres to the Chrome Web Store User Data Policy, including its Limited Use requirements.',
+    'We use this information to provide and improve the bookmark-management, synchronisation, account and security features described to you. We do not sell it, use it for personalised advertising or creditworthiness decisions, or allow human access except with your consent for a specific purpose, where necessary for security or legal compliance, or as otherwise permitted by the Limited Use policy.'
   ] }
 ]
 

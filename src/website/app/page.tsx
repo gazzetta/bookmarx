@@ -111,11 +111,11 @@ export default function HomePage() {
   const faqs = [
     {
       question: 'How does cross-browser syncing work?',
-      answer: `Install our browser extension on each browser you use. ${config.branding.appName} creates a unified "Master Collection" that merges all your bookmarks intelligently, deduplicating URLs and preserving folder structures. Changes in any browser are synced to all others in real-time.`
+      answer: `Install our browser extension on each browser you use. Upload bookmarks and folders to your ${config.branding.appName} Master Collection with Sync Up, then use Sync Down to apply remote changes in another browser. Notifications tell you when changes are available. You choose when to sync, and duplicate URLs are preserved.`
     },
     {
       question: 'What happens to my existing bookmarks?',
-      answer: `When you first install ${config.branding.appName}, your existing bookmarks are safely imported into your Master Collection. We never delete or modify your original browser bookmarks without your explicit consent. You can always roll back to a previous state.`
+      answer: `Installing ${config.branding.appName} does not upload your bookmarks. After signing in and verifying your email, choose an initial sync to upload them. Review confirmations before applying remote changes or overwriting bookmarks, and keep an exported backup. Restore points are available for supported changes on paid plans.`
     },
     {
       question: 'Is my data secure?',
@@ -127,7 +127,7 @@ export default function HomePage() {
     },
     {
       question: 'What browsers are supported?',
-      answer: `We currently support Chrome, Firefox, Microsoft Edge, Brave, and other Chromium-based browsers. Safari support and mobile apps for iOS and Android are coming soon for ${config.branding.premiumTitle} users.`
+      answer: `BookMarx is built for Chrome, Microsoft Edge, Brave, Opera, Helium and Firefox. Browser-store availability is shown on the installation page. Windows is our first supported desktop platform. Safari is not supported, and native mobile apps are still in development.`
     },
     {
       question: `What's included in ${config.branding.premiumTitle}?`,

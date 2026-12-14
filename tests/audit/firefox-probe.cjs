@@ -128,7 +128,7 @@ async function probe(auth, base, resultUrl) {
   fs.writeFileSync(path.join(extension, 'qa-boot.js'), "chrome.runtime.onInstalled.addListener(() => chrome.tabs.create({url:chrome.runtime.getURL('qa-probe.html')}));");
   fs.writeFileSync(path.join(extension, 'qa-probe.html'), '<!doctype html><html><body><script src="qa-probe.js"></script></body></html>');
   fs.writeFileSync(path.join(extension, 'qa-probe.js'), `(${probe.toString()})(${JSON.stringify(registration.data)},${JSON.stringify(base)},${JSON.stringify(resultUrl)});`);
-  const child = spawn('cmd.exe', ['/c', 'npx', 'web-ext', 'run', '--source-dir', extension, '--firefox', firefox, '--firefox-profile', profile,
+  const child = spawn('cmd.exe', ['/c', 'npx', 'web-ext', 'run', '--verbose', '--source-dir', extension, '--firefox', firefox, '--firefox-profile', profile,
     '--keep-profile-changes', '--no-reload', '--no-input', '--no-config-discovery', '--args=-headless'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = ''; child.stdout.on('data', chunk => { output += chunk; }); child.stderr.on('data', chunk => { output += chunk; });
   const timer = setTimeout(() => resolveResult({ browser: 'Firefox', passed: false, error: 'Firefox probe timed out after 90 seconds', lastStage, launcher: output.slice(-2500) }), 90000);

@@ -111,7 +111,7 @@ export default function InstallPage() {
         {!hasStoreLinks && (
           <div className="bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/[0.06] rounded-3xl p-8 mb-8 text-center">
             <p className="text-slate-600 dark:text-cream-500">
-              Store links will appear here once configured. Add <code className="bg-slate-200 dark:bg-white/10 px-1.5 py-0.5 rounded text-sm">NEXT_PUBLIC_EXTENSION_CHROME_URL</code> to your <code className="bg-slate-200 dark:bg-white/10 px-1.5 py-0.5 rounded text-sm">.env.local</code> with your Chrome Web Store listing URL.
+              BookMarx is not available in browser stores yet. Installation links will appear here when the extension is published.
             </p>
           </div>
         )}
@@ -121,8 +121,8 @@ export default function InstallPage() {
           <ol className="list-decimal list-inside space-y-2 text-slate-600">
             <li>Click the BookMarx icon in your browser toolbar</li>
             <li>Sign in with the same account you use on this website</li>
-            <li>Run an initial sync to import your bookmarks into your Master Collection</li>
-            <li>Your bookmarks will stay in sync across all connected browsers</li>
+            <li>Verify your email, then run an initial sync to upload your bookmarks to your Master Collection</li>
+            <li>Use Sync Up to upload local changes and Sync Down to apply remote changes in each browser</li>
           </ol>
           <Link
             href="/dashboard"

@@ -11,7 +11,7 @@ beforeAll(async () => { await dbReady; });
 beforeEach(() => { clock += 16 * 60 * 1000; vi.spyOn(Date, 'now').mockReturnValue(clock); delivery.succeeds = true; delivery.sent = []; });
 afterEach(() => vi.restoreAllMocks());
 const valid = { email: 'customer@example.test', topic: 'Privacy request', message: 'Please provide my account information.', website: '' };
-const submit = (data: unknown = valid) => request(app).post('/api/v1/contact').set('Origin', 'http://localhost:3005').send(data);
+const submit = (data: Record<string, unknown> = valid) => request(app).post('/api/v1/contact').set('Origin', 'http://localhost:3005').send(data);
 
 describe('contact form API', () => {
   it('allows anonymous support requests and passes validated text to delivery', async () => {

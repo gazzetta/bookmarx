@@ -4,6 +4,13 @@
     "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuODLd2s95Q3x3/dPIBH/vrnusXB4Iafn52fm3F5uXv5Ryaeu91iuioX6V+kBvSCJMDyMItyOO1JbLxO4beP/K4Of7OqvsQAL/7kGMUbH5vSFZNvKcpL5KzK7FJv5fokD4b59tRK0mgcRNYg8mbMAKbfnjrPVrSMRvCT5n0DrllqlTvHkUao15knN7E/b4bxx8bmCBF3vJlnJWk8ofqctIwcQSIYZ3Bx7sIX3C6w9rzS0erQoMeGmZi2rliraAh+HEknbDcl7/7n0a52mrnK2EDew4FUpHz0edq5QJzZsgSgEng+zeX51Ymb8l/7GghcIS3C9VXX9JEPxdVlG+Zna6wIDAQAB",
     "version": "1.0.0",
     "description": "Cross-browser bookmark synchronization system",
+    "homepage_url": "https://www.bookmarx.cc/",
+    "icons": {
+        "16": "assets/icons/icon-16.png",
+        "32": "assets/icons/icon-32.png",
+        "48": "assets/icons/icon-48.png",
+        "128": "assets/icons/icon-128.png"
+    },
     "permissions": [
         "bookmarks",
         "storage",
@@ -11,18 +18,16 @@
         "alarms",
         "notifications"
     ],
-    "oauth2": {
-        "client_id": "669480413219-orsc4922bls6jir2thbslsssi6p0tkjg.apps.googleusercontent.com",
-        "scopes": [
-            "https://www.googleapis.com/auth/userinfo.email",
-            "https://www.googleapis.com/auth/userinfo.profile"
-        ]
-    },
     "background": {
         "service_worker": "background/index.js",
         "type": "module"
     },
     "action": {
+        "default_title": "BookMarx",
+        "default_icon": {
+            "16": "assets/icons/icon-16.png",
+            "32": "assets/icons/icon-32.png"
+        },
         "default_popup": "popup/index.html"
     },
     "web_accessible_resources": [
