@@ -15,12 +15,14 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { apiBase, cleanup, trackBrowser, type AuthState } from './_fixtures';
+import { launchOptions } from '../browsers/registry';
 
 declare const chrome: any;
 
 const EXTENSION_DIR = path.resolve(__dirname, '../../src/extension/dist');
 
-export type Engine = 'chromium' | 'msedge' | 'brave' | 'opera' | 'helium';
+// Install paths come from tests/browsers/registry.ts, per OS, with BOOKMARX_<NAME>_EXE overrides.
+export type Engine = 'chromium' | 'msedge' | 'brave' | 'opera' | 'vivaldi' | 'helium';
 
 export interface Peer {
   label: string;
@@ -30,15 +32,6 @@ export interface Peer {
   profileDir: string;
   close(): Promise<void>;
 }
-
-const ENGINE_OPTS: Record<Engine, Record<string, unknown>> = {
-  chromium: {},
-  msedge: { channel: 'msedge' },
-  brave: { executablePath: process.env.BOOKMARX_BRAVE_EXE || 'C:/Program Files/BraveSoftware/Brave-Browser/Application/brave.exe' },
-  // The stable launcher survives Opera's automatic version-directory changes.
-  opera: { executablePath: process.env.BOOKMARX_OPERA_EXE || 'C:/Program Files (x86)/Opera/opera.exe' },
-  helium: { executablePath: process.env.BOOKMARX_HELIUM_EXE || path.join(os.homedir(), 'AppData/Local/imput/Helium/Application/chrome.exe') },
-};
 
 // 'opera' keeps the bundled Chromium binary but presents an Opera UA (OPR/ token).
 // detectBrowser() (background/utils/browserDetect.ts) sniffs the UA, so the server
@@ -54,7 +47,7 @@ export async function launchPeer(label: string, engine: Engine = 'chromium', spo
   const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), `bookmarx-peer-${label}-`));
   const context = await chromium.launchPersistentContext(profileDir, {
     headless: false,
-    ...ENGINE_OPTS[engine],
+    ...launchOptions(engine),
     args: [
       `--disable-extensions-except=${EXTENSION_DIR}`,
       `--load-extension=${EXTENSION_DIR}`,

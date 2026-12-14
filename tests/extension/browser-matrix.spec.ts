@@ -2,11 +2,17 @@ import { test, expect } from '@playwright/test';
 import { registerFreeUser } from './_fixtures';
 import { launchPeer, seedAuth, sendFromPopup, createFolder, createBookmark, findLocalByUrl,
   inBackground, getStorage, retirePeer, waitFor, type Engine, type Peer } from './_peers';
+import { automatedChromium, currentPlatform } from '../browsers/registry';
 
 declare const chrome: any;
 
-for (const engine of ['msedge', 'brave', 'opera', 'helium'] as Engine[]) {
-  test(`real ${engine}: nested duplicates, remote rename/move, and recursive delete converge`, async () => {
+// Every automated Chromium-family browser the registry knows, paired with bundled Chromium.
+// A browser missing on this machine is listed as skipped with the reason, never passed.
+const platform = currentPlatform();
+for (const browser of automatedChromium().filter((b) => b.id !== 'chromium')) {
+  const engine = browser.id as Engine;
+  test(`real ${engine} on ${platform}: nested duplicates, remote rename/move, and recursive delete converge`, async () => {
+    test.skip(browser.status !== 'installed', `${browser.label} is not installed on this ${platform} machine (set ${browser.envVar})`);
     test.setTimeout(180000);
     const account = await registerFreeUser();
     let a: Peer | null = null, b: Peer | null = null;

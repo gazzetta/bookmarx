@@ -73,3 +73,5 @@ test-results.junit.xml
 coverage/
 .vitest/
 *.local.txt
+test-results/latest-*/
+test-results/browsers.json

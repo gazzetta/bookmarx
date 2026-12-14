@@ -19,6 +19,8 @@ const baseURL = process.env.BOOKMARX_BASE_URL ?? 'http://localhost:3005';
 
 export default defineConfig({
   testDir: './tests/extension',
+  // Playwright empties its output folder on every run; a subfolder keeps the committed audit evidence in test-results/ intact.
+  outputDir: './test-results/latest-extension',
   fullyParallel: false,
   workers: 1,
   retries: 0,

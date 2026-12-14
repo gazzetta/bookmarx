@@ -4,7 +4,7 @@
 
 > 14 December 2026: [current launch status and verification](LAUNCH-STATUS-2026-12-14.md) supersede the October checkpoint. Import navigation was fixed and rechecked, browser-test paths now survive Opera updates, and Firefox 162 completed the runtime probe. The extension is still unpublished; live deployment, redirect and provider acceptance work remains.
 
-> 19 October 2026: current release evidence and remaining acceptance gates are recorded in [the final release audit](FINAL-RELEASE-AUDIT-2026-10-19.md). Earlier counts and historical manual-only entries below are superseded by that report. Real Windows Edge/Brave/Opera/Helium hierarchy tests now run in `tests/extension/windows-matrix.spec.ts`; the installed Firefox runtime/root probe runs with `node tests/audit/firefox-probe.cjs`. Branded Chrome final-package installation, real Google consent and real PayPal acceptance still require human/provider interaction. Notification state and alarm delivery are automated; visible OS banners still depend on OS settings.
+> 19 October 2026: current release evidence and remaining acceptance gates are recorded in [the final release audit](FINAL-RELEASE-AUDIT-2026-10-19.md). Earlier counts and historical manual-only entries below are superseded by that report. Real Edge/Brave/Opera/Vivaldi/Helium hierarchy tests now run in `tests/extension/browser-matrix.spec.ts` on whichever OS runs them (paths from `tests/browsers/registry.ts`); the installed Firefox runtime/root probe runs with `node tests/audit/firefox-probe.cjs`. Branded Chrome final-package installation, real Google consent and real PayPal acceptance still require human/provider interaction. Notification state and alarm delivery are automated; visible OS banners still depend on OS settings.
 
 ## 1. Product understanding (so tests model real users)
 
@@ -309,7 +309,7 @@ These came out of the extension/website surveys. The test specs above already ac
 - Old clients (no header) keep the legacy path, which moves the watermark on the GET.
 - Creates are idempotent. A re-sent create returns the stored item, and a failed create comes back as `success: false` so the queue is kept.
 
-**Installed-browser coverage.** `windows-matrix.spec.ts` uses real installed Chromium-family browsers. `tests/audit/firefox-probe.cjs` sideloads the Firefox build and checks its native roots and callback APIs. Normal branded Chrome still requires the user's manual unpacked-extension check.
+**Installed-browser coverage.** `browser-matrix.spec.ts` uses every real installed Chromium-family browser that `tests/browsers/registry.ts` finds on the machine, and lists missing ones as skipped. `node tests/browsers/check.ts --launch` shows what a machine has. `tests/audit/firefox-probe.cjs` sideloads the Firefox build and checks its native roots and callback APIs. Normal branded Chrome still requires the user's manual unpacked-extension check.
 
 ## 10. Email verification
 

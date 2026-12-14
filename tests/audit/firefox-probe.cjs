@@ -7,7 +7,11 @@ const { spawn, execFileSync } = require('node:child_process');
 
 const base = process.env.BOOKMARX_BASE_URL || 'http://localhost:3005';
 if (!['localhost', '127.0.0.1'].includes(new URL(base).hostname)) throw new Error('This probe requires a local test server');
-const firefox = process.env.BOOKMARX_FIREFOX_EXE || 'C:/Program Files/Mozilla Firefox/firefox.exe';
+// Firefox's path comes from the shared browser registry (per OS, BOOKMARX_FIREFOX_EXE overrides).
+const { resolveBrowser } = require('../browsers/registry.ts');
+const firefoxBrowser = resolveBrowser('firefox');
+const firefox = firefoxBrowser.executablePath;
+const isWindows = process.platform === 'win32';
 
 async function probe(auth, base, resultUrl) {
   const progress = stage => fetch(`${resultUrl}/${encodeURIComponent(stage)}`).catch(() => {});
@@ -93,6 +97,12 @@ async function probe(auth, base, resultUrl) {
 }
 
 (async () => {
+  if (firefoxBrowser.status !== 'installed') {
+    // Missing is reported, never passed: the machine summary lists it as skipped.
+    const skipped = { browser: 'Firefox', passed: false, skipped: true, reason: `Firefox is not installed on this ${firefoxBrowser.platform} machine (set ${firefoxBrowser.envVar})` };
+    console.log(JSON.stringify(skipped));
+    return;
+  }
   const registration = await (await fetch(`${base}/api/v1/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: `firefox-probe-${crypto.randomUUID()}@bookmarx.test`, password: 'Firefox-test123!' }) })).json();
   if (!registration.success) throw new Error('Firefox probe account could not be registered');
@@ -128,13 +138,20 @@ async function probe(auth, base, resultUrl) {
   fs.writeFileSync(path.join(extension, 'qa-boot.js'), "chrome.runtime.onInstalled.addListener(() => chrome.tabs.create({url:chrome.runtime.getURL('qa-probe.html')}));");
   fs.writeFileSync(path.join(extension, 'qa-probe.html'), '<!doctype html><html><body><script src="qa-probe.js"></script></body></html>');
   fs.writeFileSync(path.join(extension, 'qa-probe.js'), `(${probe.toString()})(${JSON.stringify(registration.data)},${JSON.stringify(base)},${JSON.stringify(resultUrl)});`);
-  const child = spawn('cmd.exe', ['/c', 'npx', 'web-ext', 'run', '--verbose', '--source-dir', extension, '--firefox', firefox, '--firefox-profile', profile,
-    '--keep-profile-changes', '--no-reload', '--no-input', '--no-config-discovery', '--args=-headless'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const webExtArgs = ['web-ext', 'run', '--verbose', '--source-dir', extension, '--firefox', firefox, '--firefox-profile', profile,
+    '--keep-profile-changes', '--no-reload', '--no-input', '--no-config-discovery', '--args=-headless'];
+  // On macOS/Linux the launcher gets its own process group so the whole tree can be stopped at the end.
+  const child = isWindows
+    ? spawn('cmd.exe', ['/c', 'npx', ...webExtArgs], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    : spawn('npx', webExtArgs, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = ''; child.stdout.on('data', chunk => { output += chunk; }); child.stderr.on('data', chunk => { output += chunk; });
   const timer = setTimeout(() => resolveResult({ browser: 'Firefox', passed: false, error: 'Firefox probe timed out after 90 seconds', lastStage, launcher: output.slice(-2500) }), 90000);
   const result = await completed;
   clearTimeout(timer); server.close();
-  try { execFileSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); } catch {}
+  try {
+    if (isWindows) execFileSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    else process.kill(-child.pid, 'SIGTERM');
+  } catch {}
   // Keep the disposable profile when diagnostics are needed; a failed probe cannot delete personal data.
   fs.writeFileSync('docs/firefox-runtime-results.json', JSON.stringify(result, null, 2));
   console.log(JSON.stringify(result));

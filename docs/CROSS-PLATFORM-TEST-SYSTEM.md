@@ -1,6 +1,6 @@
 # Cross-platform test system — design
 
-Status: design, 14 December 2026. Nothing below is built yet unless marked **exists**.
+Status: 14 December 2026. Build step 1 is **done** on Windows (see Build order). Everything else is design.
 
 ## Goal
 
@@ -18,9 +18,8 @@ The test runner must be deterministic code. T3 threads only start runs on each m
 - **API/unit (Vitest):** 124 tests plus 28 integrity gates. Platform-independent.
 - **Website (Playwright):** 33 tests against a local server on port 3005.
 - **Extension (Playwright):** about 20 spec files, run headed with `--load-extension` in a fresh temporary profile for each browser. `tests/extension/_peers.ts` launches two or more browsers as separate "peers" on one account.
-- **Real browsers:** Edge, Brave, Opera and Helium (`windows-matrix.spec.ts`). Firefox runs in a separate probe (`tests/audit/firefox-probe.cjs`).
+- **Real browsers:** Edge, Brave, Opera, Vivaldi and Helium (`browser-matrix.spec.ts`). Firefox runs in a separate probe (`tests/audit/firefox-probe.cjs`).
 - **Limits:**
-  - Browser paths are hard-coded to Windows.
   - Every peer runs on the same machine against `localhost`.
   - The Firefox probe refuses any non-local server.
   - Branded Google Chrome ignores `--load-extension`, so it is never automated.
@@ -31,7 +30,7 @@ The test runner must be deterministic code. T3 threads only start runs on each m
 | --- | --- | --- | --- |
 | Windows 10 | Gary's PC | this environment | ready |
 | macOS (Intel x64) | Gary's iMac | linked, reachable | needs repo, Node and browsers |
-| Linux | none yet | not linked | **decision needed** (see end) |
+| Linux | WSL Ubuntu 24.04 on Gary's PC, or GasDigital01 (Ubuntu 24.04, live server) | not linked | **decision needed**: GasDigital01 hosts about 25 live sites with 4.6 GB free memory and 18 GB free disk, and has no browsers or xvfb |
 
 ## Three levels
 
@@ -101,7 +100,12 @@ Submit for public review only when all of these hold:
 
 ## Build order
 
-1. Browser registry, plus porting `_peers.ts` and the Firefox probe to it. Run it on Windows.
+1. **Done 14 Dec on Windows.** Browser registry, plus porting `_peers.ts` and the Firefox probe to it.
+   - `tests/browsers/registry.ts` is the registry. `npm run test:browsers` lists each browser and opens it with the extension, writing `test-results/browsers.json`. Browser brands are read back, so a wrong executable can't pass as another browser.
+   - `tests/extension/browser-matrix.spec.ts` (was `windows-matrix.spec.ts`) runs for every installed browser and skips missing ones with the reason.
+   - The Firefox probe now finds Firefox through the registry and starts and stops it on macOS and Linux too.
+   - Playwright now writes to `test-results/latest-*`, so runs no longer delete the committed audit evidence.
+   - Windows result: Chromium 149, Edge 159, Brave 159, Opera 142 and Helium (Chromium 141) all load the extension. The matrix passed 4 and skipped Vivaldi (not installed), and the Firefox 162 probe passed.
 2. `test:machine` with its throwaway backend and `summary.json`. Run it on Windows, then on the iMac via T3.
 3. Link a Linux machine and run Level A there.
 4. Shared test server, relay test build and the step runner. Build R1, run it across the three machines, then R2 to R6.
@@ -110,5 +114,5 @@ Submit for public review only when all of these hold:
 
 ## Known findings this design must cover
 
-- The live server sent no verification email for a new account on 14 December (Resend shows no emails ever sent from the configured key). The server's `.env` probably lacks or has a different `RESEND_API_KEY`.
+- **Fixed 14 December:** the live server sent no verification emails because the live `.env` sender address used the misspelt domain `bookmarks.cc`. It now sends from `support@bookmarx.cc`, and delivery to `reviewer@bookmarx.cc` is confirmed.
 - Unpacked builds have ID `njfflcfmnfgkbojmejlgkcjhobddbkgc`, and the store build is `lkhcbcodokolaflkibhjenpkipcgilop`. Both are authorised for Google sign-in. Only the store build tests the real ID.
