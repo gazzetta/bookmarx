@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "BookMarx",
   "version": "1.0.0",
-  "description": "Cross-browser bookmark synchronization system",
+  "description": "Keep bookmarks and folders together across browsers with a shared BookMarx collection.",
   "homepage_url": "https://www.bookmarx.cc/",
   "icons": {
     "16": "assets/icons/icon-16.png",

@@ -1,7 +1,7 @@
-﻿{
-    "file":  "bookmarx-firefox-1.0.0.zip",
-    "version":  "1.0.0",
-    "files":  19,
-    "sha256":  "EA314515D127434812070D52578DB93ACB6928C888AE3E36DE235B7E75001811",
-    "createdUtc":  "2026-12-14T12:04:49.3196630Z"
+{
+  "file": "bookmarx-firefox-1.0.0.zip",
+  "version": "1.0.0",
+  "files": 19,
+  "sha256": "F3BDDBA5D0197BF80F65789590E3E3358BCB5D267AF63C8E692A8125985FE328",
+  "createdUtc": "2026-12-14T14:12:22.7878953Z"
 }

@@ -31,6 +31,18 @@ New-Item -ItemType Directory -Path $destination -Force | Out-Null
 $zip = Join-Path $destination "bookmarx-$Browser-$($manifest.version).zip"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip }
+# The store assigns its own ID and rejects uploads whose manifest has a "key" field.
+# The key stays in the build folder (it pins the ID for unpacked testing) and is stripped only from the upload copy.
+$staging = Join-Path ([IO.Path]::GetTempPath()) "bookmarx-package-$Browser-$([Guid]::NewGuid().ToString('N'))"
+Copy-Item -LiteralPath $source -Destination $staging -Recurse
+$stagedManifestPath = Join-Path $staging 'manifest.json'
+$manifestText = Get-Content -LiteralPath $stagedManifestPath -Raw
+$manifestText = [regex]::Replace($manifestText, '(?m)^[ \t]*"key"[ \t]*:[ \t]*"[^"]*",[ \t]*\r?\n', '')
+[IO.File]::WriteAllText($stagedManifestPath, $manifestText, (New-Object Text.UTF8Encoding($false)))
+$stagedManifest = $manifestText | ConvertFrom-Json
+if ($stagedManifest.PSObject.Properties.Name -contains 'key') { throw 'Manifest key could not be removed from the upload copy' }
+if ($stagedManifest.version -ne $manifest.version -or $stagedManifest.name -ne $manifest.name) { throw 'Upload manifest changed beyond the key removal' }
+$source = $staging
 [IO.Compression.ZipFile]::CreateFromDirectory($source, $zip)
 $archive = [IO.Compression.ZipFile]::OpenRead($zip)
 try {
@@ -45,7 +57,7 @@ try {
         finally { $stream.Dispose(); $sha.Dispose() }
         if ($hash -ne (Get-FileHash -LiteralPath (Join-Path $source $relative) -Algorithm SHA256).Hash) { throw "Archive mismatch: $relative" }
     }
-} finally { $archive.Dispose() }
+} finally { $archive.Dispose(); Remove-Item -LiteralPath $staging -Recurse -Force }
 $result = [ordered]@{ file = (Split-Path $zip -Leaf); version = $manifest.version; files = $files.Count; sha256 = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash; createdUtc = [DateTime]::UtcNow.ToString('o') }
 $result | ConvertTo-Json | Set-Content -LiteralPath "$zip.json" -Encoding UTF8
 $result | ConvertTo-Json

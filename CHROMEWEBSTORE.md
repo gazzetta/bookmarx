@@ -1,6 +1,6 @@
 # Chrome Web Store listing — BookMarx
 
-Last updated: 14 December 2026. Draft, not submitted. The owner confirmed there is no existing Chrome Web Store listing. Current launch status: [December audit](docs/LAUNCH-STATUS-2026-12-14.md).
+Last updated: 14 December 2026. Draft created and saved under publisher "GasDigital Labs", not submitted. Store item ID: `lkhcbcodokolaflkibhjenpkipcgilop`. Google sign-in redirect for the store build: `https://lkhcbcodokolaflkibhjenpkipcgilop.chromiumapp.org/`. Current launch status: [December audit](docs/LAUNCH-STATUS-2026-12-14.md).
 
 ## Store listing
 
@@ -96,7 +96,7 @@ The new Chrome Web Store Limited Use section must be deployed and visible at tha
 | --- | --- | --- | --- |
 | 1.0.0 | 2026-12-14 | Revalidated production bundle, refreshed build dependencies, packaged icons, production-only hosts and removal of development controls. | Draft |
 
-This is the first listing, so 1.0.0 remains the initial upload candidate. No store-assigned extension ID exists yet. If the dashboard changes before upload, check its version history before submitting a package.
+1.0.0 is uploaded to the draft. The upload ZIP strips the manifest `key` field (the store rejects it); the build folder keeps it for unpacked testing, so unpacked builds have a different ID from the store build. If the dashboard changes before upload, check its version history before submitting a package.
 
 ## Reviewer instructions and remaining release requirements
 

@@ -1,0 +1,114 @@
+# Cross-platform test system — design
+
+Status: design, 14 December 2026. Nothing below is built yet unless marked **exists**.
+
+## Goal
+
+Before submitting to the Chrome Web Store, prove that BookMarx works for real people using more than one browser and more than one operating system on a single account:
+
+- the same collection converges on Windows, macOS and Linux;
+- every supported browser on each OS maps its own bar/other/mobile roots correctly;
+- import, export, paste, notifications, plan limits and account isolation behave the same everywhere;
+- the store build (not only the unpacked test build) signs in and syncs against the live service.
+
+The test runner must be deterministic code. T3 threads only start runs on each machine and collect results; they never "test by clicking".
+
+## What exists today
+
+- **API/unit (Vitest):** 124 tests plus 28 integrity gates. Platform-independent.
+- **Website (Playwright):** 33 tests against a local server on port 3005.
+- **Extension (Playwright):** about 20 spec files, run headed with `--load-extension` in a fresh temporary profile for each browser. `tests/extension/_peers.ts` launches two or more browsers as separate "peers" on one account.
+- **Real browsers:** Edge, Brave, Opera and Helium (`windows-matrix.spec.ts`). Firefox runs in a separate probe (`tests/audit/firefox-probe.cjs`).
+- **Limits:**
+  - Browser paths are hard-coded to Windows.
+  - Every peer runs on the same machine against `localhost`.
+  - The Firefox probe refuses any non-local server.
+  - Branded Google Chrome ignores `--load-extension`, so it is never automated.
+
+## Machines
+
+| OS | Machine | T3 link | Status |
+| --- | --- | --- | --- |
+| Windows 10 | Gary's PC | this environment | ready |
+| macOS (Intel x64) | Gary's iMac | linked, reachable | needs repo, Node and browsers |
+| Linux | none yet | not linked | **decision needed** (see end) |
+
+## Three levels
+
+### Level A — the full suite on every machine
+
+Each machine runs the whole existing suite (API, website, extension) against its own local backend, using every browser installed on that machine. This catches OS-specific problems: bookmark root names and IDs, file paths, notification permissions, file pickers for import, clipboard for paste, and fonts.
+
+Work needed:
+
+1. **Browser registry** (`tests/browsers/registry.ts`). One table per OS with default install paths for Chrome for Testing, Chromium, Chrome, Edge, Brave, Opera, Vivaldi, Helium and Firefox. Each entry can be overridden with an `BOOKMARX_<NAME>_EXE` variable. It reports `installed / missing / unlaunchable`. A missing browser is **listed in the report as skipped**, never silently passed.
+2. Replace the hard-coded paths in `_peers.ts` and `firefox-probe.cjs` with the registry.
+3. Generate the browser-matrix specs from the registry instead of the fixed Windows list.
+4. **One command per machine:** `npm run test:machine`. It does the following:
+   - builds the extension;
+   - starts a throwaway backend on a test port with a fresh database (never the dev database);
+   - runs all levels;
+   - writes `test-results/machine/<os>-<timestamp>/summary.json` with one entry for each browser and scenario (pass, fail or skipped, plus evidence paths).
+5. Make headed runs work on macOS (Accessibility/notification prompts granted once) and on Linux (an X/Wayland session, or `xvfb-run` for the non-notification specs).
+
+### Level B — the cross-machine relay (the part nothing covers today)
+
+One shared test backend and one account. Each step of a scenario runs on a different machine and browser, so changes really cross operating systems.
+
+Example relay `R1 — tree round trip`:
+
+| Step | Machine / browser | Action | Then check |
+| --- | --- | --- | --- |
+| 1 | Windows / Edge | Builds a known tree on the Favourites bar and under Other: nested folders, duplicates, Unicode, `&<>`, query strings. Uploads it. | The server tree equals the fixture |
+| 2 | macOS / Chrome-family | Pulls | The local tree equals the fixture, in Chrome's own bar root. Then renames one folder, moves a bookmark and uploads. |
+| 3 | Linux / Firefox | Pulls | It matches the fixture with step 2's changes. Then deletes a subtree and uploads. |
+| 4 | Windows / Brave | Pulls | The final tree is correct, with no duplicates and no resurrected items |
+
+More relays:
+
+- **R2 — concurrent edits:** two OSes edit while offline, then both upload.
+- **R3 — import/export:** export on one OS, import on another, compare the files byte for byte.
+- **R4 — plan limits:** the free tier's third browser is refused, even when it's on a different OS.
+- **R5 — notifications:** a change on one OS raises a notification on another within one alarm cycle.
+- **R6 — two profiles of the same browser on one machine:** they count as two browsers and stay isolated.
+
+How it works:
+
+- **Shared backend:** this PC runs a dedicated test server, on a separate port with its own database, reachable over the home network (`http://192.168.1.56:<port>`). Other machines don't touch the dev or live databases.
+- **Relay test build:** the extension is built with that server's address added to its allowed hosts. Release builds still allow only `www.bookmarx.cc`.
+- **Step runner:** `npm run relay -- --scenario R1 --step 2 --run <runId>`. The run ID points to the account and expected tree, which are stored on the test server. Each step checks before it acts, and writes `relay/<runId>/step-<n>.json`.
+- **Coordination:** a coordinator thread on Windows starts the relay and works through the steps in order. Each step is a `delegate_task` on the target machine (Windows here, the iMac by its environment ID, Linux once linked). It continues only when the previous step's JSON reports pass. The coordinator merges every machine's JSON into one report.
+
+### Level C — the real store build and live services (manual, with checklists)
+
+These are things code can't automate honestly:
+
+- **Branded Chrome with the store build.** Publish the draft to **Private / trusted testers** first. That installs the real store package in branded Chrome on all three OSes and is the only way to test Google sign-in with the store ID. The listing isn't public.
+- **Live email:** verification, password reset and the contact form, against the live site.
+- **PayPal:** sandbox checkout, webhook, cancellation and refund, then one live low-value purchase that is refunded.
+- **The reviewer account flow** exactly as written in the store's test instructions.
+
+Each item gets a one-page checklist. Results are recorded in the same report format, marked "manual".
+
+## The release gate
+
+Submit for public review only when all of these hold:
+
+1. Level A is green on Windows, macOS and Linux. Every installed supported browser passes, and skipped browsers are listed.
+2. Relays R1 to R6 are green across all three operating systems.
+3. Level C checklists are signed off for the trusted-tester store build.
+4. The live blockers are closed: verification email delivery, HTTP→HTTPS and non-www→www redirects.
+
+## Build order
+
+1. Browser registry, plus porting `_peers.ts` and the Firefox probe to it. Run it on Windows.
+2. `test:machine` with its throwaway backend and `summary.json`. Run it on Windows, then on the iMac via T3.
+3. Link a Linux machine and run Level A there.
+4. Shared test server, relay test build and the step runner. Build R1, run it across the three machines, then R2 to R6.
+5. Publish to trusted testers, then run the Level C checklists.
+6. Coordinator: a reusable T3 workflow or prompt that runs Level A everywhere, then the relays, then publishes the merged report.
+
+## Known findings this design must cover
+
+- The live server sent no verification email for a new account on 14 December (Resend shows no emails ever sent from the configured key). The server's `.env` probably lacks or has a different `RESEND_API_KEY`.
+- Unpacked builds have ID `njfflcfmnfgkbojmejlgkcjhobddbkgc`, and the store build is `lkhcbcodokolaflkibhjenpkipcgilop`. Both are authorised for Google sign-in. Only the store build tests the real ID.

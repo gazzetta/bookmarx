@@ -72,3 +72,4 @@ src/website/.deploy-deps.hash
 test-results.junit.xml
 coverage/
 .vitest/
+*.local.txt
