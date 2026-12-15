@@ -170,6 +170,48 @@ describe('bookmark file integrity', () => {
     expect(parsed.bookmarks).toBe(2); expect(parsed.folders).toBe(2);
   });
 
+  it('maps the top-level folders of Chrome, Edge and Firefox exports, and its own export, onto the browser roots', () => {
+    const roles = (html: string) => parseBookmarkFile(html, 'html').items.map(i => [i.title, i.rootKind ?? null]);
+    // Chrome marks only the bar; "Other bookmarks" and "Mobile bookmarks" are plain folders in its file.
+    const chrome = `<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><p>
+      <DT><H3 ADD_DATE="1" LAST_MODIFIED="2" PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3><DL><p><DT><A HREF="https://a.test/">A</A></DL><p>
+      <DT><H3 ADD_DATE="1" LAST_MODIFIED="2">Other bookmarks</H3><DL><p><DT><A HREF="https://b.test/">B</A></DL><p>
+      <DT><H3 ADD_DATE="1" LAST_MODIFIED="2">Mobile bookmarks</H3><DL><p><DT><A HREF="https://c.test/">C</A></DL><p>
+    </DL><p>`;
+    expect(roles(chrome)).toEqual([['Bookmarks bar', 'bar'], ['Other bookmarks', 'other'], ['Mobile bookmarks', 'mobile']]);
+    expect(roles(chrome.replace('Bookmarks bar', 'Favorites bar').replace('Other bookmarks', 'Other favorites'))).toEqual([['Favorites bar', 'bar'], ['Other favorites', 'other'], ['Mobile bookmarks', 'mobile']]);
+    // Firefox marks its toolbar and "Other Bookmarks" with attributes.
+    const firefox = `<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><p>
+      <DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Bookmarks Toolbar</H3><DL><p><DT><A HREF="https://a.test/">A</A></DL><p>
+      <DT><H3 UNFILED_BOOKMARKS_FOLDER="true">Andere Lesezeichen</H3><DL><p><DT><A HREF="https://b.test/">B</A></DL><p>
+    </DL><p>`;
+    expect(roles(firefox)).toEqual([['Bookmarks Toolbar', 'bar'], ['Andere Lesezeichen', 'other']]);
+    // A folder named like a root but nested deeper stays an ordinary folder.
+    const nested = parseBookmarkFile(chrome.replace('<DT><H3 ADD_DATE="1" LAST_MODIFIED="2">Other bookmarks</H3><DL><p><DT><A HREF="https://b.test/">B</A></DL><p>', ''), 'html');
+    expect(nested.items[0].children?.[0]).toMatchObject({ type: 'bookmark' });
+    // BookMarx's own HTML export keeps both roots on a re-import, whatever the roots are called.
+    const own = bookmarksToHtml([{ type: 'folder', title: 'Favourites bar', rootKind: 'bar', children: [] }, { type: 'folder', title: 'Autres favoris', rootKind: 'other', children: [] }]);
+    expect(roles(own)).toEqual([['Favourites bar', 'bar'], ['Autres favoris', 'other']]);
+  });
+
+  it('counts only the folders an import adds, not roots it merges into', async () => {
+    const u = await account();
+    // A new collection has bar and Other roots already; it has no mobile root.
+    const items = [{ type: 'folder', title: 'Bookmarks bar', rootKind: 'bar', children: [
+      { type: 'folder', title: 'Inside', children: [{ type: 'bookmark', title: 'A', url: 'https://a.test/' }] }] },
+      { type: 'folder', title: 'Mobile bookmarks', rootKind: 'mobile', children: [{ type: 'bookmark', title: 'B', url: 'https://b.test/' }] }];
+    const content = JSON.stringify({ format: 'bookmarx', version: 1, items });
+    const run = async (operationId: string) => {
+      const preview = await request(app).post(`/api/v1/collections/${u.collectionId}/import/preview`).set(headers(u)).send({ content, format: 'json' });
+      const done = await request(app).post(`/api/v1/collections/${u.collectionId}/import`).set(headers(u)).send({ items, operationId });
+      return [preview.body.data.folders, done.body.data.folders, done.body.data.bookmarks];
+    };
+    expect(await run('first')).toEqual([2, 2, 2]);  // "Inside" and the new mobile root; the bar is merged into
+    expect(await run('second')).toEqual([1, 1, 2]); // the mobile root now exists too: only "Inside" is added
+    const roots = db.getFoldersByCollection(u.collectionId, u.userId).filter((f: any) => f.rootKind).map((f: any) => f.rootKind).sort();
+    expect(roots).toEqual(['bar', 'mobile', 'other']);
+  });
+
   it('preserves JSON backup contents and rejects malformed or overly deep trees', () => {
     const items = [{ type: 'bookmark', title: 'Bookmarklet', url: 'javascript:alert(1)', position: 3 }];
     expect(parseBookmarkFile(JSON.stringify({ format: 'bookmarx', version: 1, items }), 'json').items).toEqual(items);

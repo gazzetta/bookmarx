@@ -4,7 +4,7 @@
 // to be run on its own: run.ts sets the RELAY_* variables and bridges
 // localhost:3005 to the shared relay server.
 
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import { loginUser, type AuthState } from '../extension/_fixtures';
@@ -13,6 +13,7 @@ import { grantLocalTestPremium, verifyLocalTestEmail } from '../local-entitlemen
 import { currentPlatform } from '../browsers/registry';
 import * as path from 'node:path';
 import { scenario, markers, type Op, type Action } from './scenarios';
+import { parseBookmarkFile, type BookmarkFileItem } from '../../src/website/backend/utils/bookmarkFiles';
 
 declare const chrome: any;
 
@@ -166,6 +167,38 @@ async function applyOps(peer: Peer, ops: Op[], label: string) {
   checks.push({ name: `${label}local changes queued`, pass: queued >= before + ops.length, detail: `${queued - before} of ${ops.length}` });
 }
 
+// The website's collection page, signed in as the relay account, in the peer's own browser.
+async function sitePage(peer: Peer, auth: AuthState): Promise<Page> {
+  const page = await peer.context.newPage();
+  await page.addInitScript((a: AuthState) => {
+    localStorage.setItem('bookmarx_token', a.token);
+    localStorage.setItem('bookmarx_user', JSON.stringify({ id: a.userId, email: a.email, subscriptionTier: a.isPremium ? 'premium' : 'free', isPremium: a.isPremium, subscriptionExpiresAt: null }));
+    if (!localStorage.getItem('bookmarx-consent')) localStorage.setItem('bookmarx-consent', JSON.stringify({ version: 1, savedAt: Date.now(), analytics: false, preferences: false }));
+  }, auth);
+  await page.goto(`${base}/collections/default`);
+  // "default" is resolved to the real collection first; the import controls appear after that.
+  await page.waitForURL(u => !u.pathname.endsWith('/collections/default'), { timeout: 60_000 });
+  const summary = page.locator('summary', { hasText: 'Import, export & paste bookmarks' });
+  await summary.waitFor({ timeout: 60_000 });
+  await summary.click();
+  return page;
+}
+
+// Entries under this run's marker folders in an export file, read with the site's own parser.
+function fileState(items: BookmarkFileItem[]): string[] {
+  const entries: string[] = [];
+  const walk = (root: string, node: BookmarkFileItem, path: string[]) => {
+    const here = [...path, node.title];
+    if (node.type === 'bookmark') entries.push(`${root}|${here.join('/')}|${node.url}`);
+    else { entries.push(`${root}|${here.join('/')}/`); node.children?.forEach(c => walk(root, c, here)); }
+  };
+  for (const top of items) {
+    if (top.type !== 'folder' || (top.rootKind !== 'bar' && top.rootKind !== 'other')) continue;
+    for (const child of top.children ?? []) if (child.type === 'folder' && (child.title === m.bar || child.title === m.other)) walk(top.rootKind, child, []);
+  }
+  return entries.sort();
+}
+
 // Remote-pending notifications the extension raised ("BookMarx: Updates available").
 async function remoteNotifications(peer: Peer): Promise<string[]> {
   return inBackground<string[]>(peer, () => new Promise((resolve) => chrome.notifications.getAll((all: Record<string, boolean>) =>
@@ -177,6 +210,7 @@ test(`relay ${scenarioId} step ${stepNo}`, async () => {
   const started = Date.now();
   const peers = new Map<string, Peer>();
   const instanceIds: Record<string, string | undefined> = {};
+  const exported = new Map<string, { name: string; content: string }>(); // `${peer}:${format}` -> the last export downloaded
   let error: string | undefined;
   try {
     if (!step) throw new Error(`${scenarioId} has ${sc.steps.length} steps; there is no step ${stepNo}`);
@@ -227,6 +261,31 @@ test(`relay ${scenarioId} step ${stepNo}`, async () => {
         const ids = await waitFor(() => remoteNotifications(p), ids => ids.length > 0, action.within);
         const state = (await getStorage(p)).notificationState;
         checks.push({ name: `${label}"updates available" notification`, pass: ids.length > 0, detail: `${ids.length} shown; notificationState ${JSON.stringify(state ?? null)}; waited up to ${action.within / 1000}s` });
+      } else if (action.do === 'webImport') {
+        const file = 'fromExport' in action.file ? exported.get(`${name}:${action.file.fromExport}`) : action.file;
+        if (!file) throw new Error(`webImport: no ${(action.file as any).fromExport} export was downloaded earlier in this step`);
+        const page = await sitePage(await peer(name), auth);
+        try {
+          await page.locator('input[aria-label="Bookmark file"]').setInputFiles({ name: file.name, mimeType: file.name.endsWith('.json') ? 'application/json' : 'text/html', buffer: Buffer.from(file.content, 'utf8') });
+          await page.getByRole('button', { name: 'Preview import' }).click();
+          await page.getByRole('button', { name: 'Import bookmarks' }).click();
+          const result = page.locator('[role=status], [role=alert]').filter({ hasText: /Imported \d+ bookmarks|fail|error|invalid|limit/i }).first();
+          await result.waitFor({ timeout: 30_000 });
+          const text = (await result.textContent()) ?? '';
+          checks.push({ name: `${label}website import of ${file.name}`, pass: /^Imported \d+ bookmarks and \d+ folders\.$/.test(text.trim()), detail: text.trim() });
+        } finally { await page.close(); }
+      } else if (action.do === 'webExport') {
+        const page = await sitePage(await peer(name), auth);
+        try {
+          const [download] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }),
+            page.getByRole('button', { name: action.format === 'html' ? 'Export HTML' : 'Export JSON backup' }).click()]);
+          const content = fs.readFileSync(await download.path(), 'utf8');
+          const file = { name: download.suggestedFilename(), content };
+          exported.set(`${name}:${action.format}`, file);
+          fs.writeFileSync(path.join(path.dirname(out), `step-${stepNo}-${n}-${file.name}`), content);
+          checks.push({ name: `${label}website ${action.format} export downloaded`, pass: file.name === `bookmarx-bookmarks.${action.format}`, detail: `${file.name}, ${content.length} characters, sha256 ${crypto.createHash('sha256').update(content).digest('hex').slice(0, 16)}` });
+          compare(`${label}website ${action.format} export holds`, action.state, fileState(parseBookmarkFile(content, action.format).items));
+        } finally { await page.close(); }
       }
     }
   } catch (e) {

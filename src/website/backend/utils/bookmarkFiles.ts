@@ -5,6 +5,16 @@ export interface BookmarkFileItem {
     rootKind?: string; dateAdded?: number; position?: number;
 }
 const roles = new Set(['bar', 'other', 'mobile', 'menu', 'imported', 'unsorted']);
+// Top-level folders of a browser's export file that are really its roots. Chrome and Edge mark only the bar
+// (PERSONAL_TOOLBAR_FOLDER); their "Other bookmarks" and "Mobile bookmarks" are known only by name. Firefox marks
+// "Other Bookmarks" with UNFILED_BOOKMARKS_FOLDER, which BookMarx's own export uses too.
+const rootTitles: Record<string, string> = { 'bookmarks bar': 'bar', 'favorites bar': 'bar', 'favourites bar': 'bar', 'bookmarks toolbar': 'bar',
+    'other bookmarks': 'other', 'other favorites': 'other', 'other favourites': 'other', 'mobile bookmarks': 'mobile', 'mobile favorites': 'mobile' };
+function fileRootKind(attributes: Record<string, string>, title: string): string | undefined {
+    if (attributes.personal_toolbar_folder?.toLowerCase() === 'true') return 'bar';
+    if (attributes.unfiled_bookmarks_folder?.toLowerCase() === 'true') return 'other';
+    return rootTitles[title.trim().toLowerCase()];
+}
 export function safeBookmarkUrl(value: unknown): string {
     if (typeof value !== 'string' || value.length > 100000 || !value.trim()) throw new Error('A valid bookmark URL is required');
     const url = value.trim();
@@ -75,8 +85,8 @@ export function parseBookmarkFile(content: string, format: 'html' | 'json' | 'te
                 const date = Number(capture.attributes.add_date);
                 const dateAdded = Number.isFinite(date) && date > 0 ? date * 1000 : undefined;
                 if (name === 'h3') {
-                    pendingFolder = { type: 'folder', title: capture.text, children: [], dateAdded,
-                        ...(capture.attributes.personal_toolbar_folder?.toLowerCase() === 'true' && stack.length <= 1 ? { rootKind: 'bar' } : {}) };
+                    const rootKind = stack.length <= 1 ? fileRootKind(capture.attributes, capture.text) : undefined;
+                    pendingFolder = { type: 'folder', title: capture.text, children: [], dateAdded, ...(rootKind ? { rootKind } : {}) };
                     target.push(pendingFolder);
                 } else target.push({ type: 'bookmark', title: capture.text, url: capture.attributes.href, dateAdded });
                 capture = undefined;
@@ -119,7 +129,7 @@ export function collectionToFile(folders: any[], bookmarks: any[]): BookmarkFile
 export function bookmarksToHtml(items: BookmarkFileItem[]): string {
     const escape = (text: string) => text.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
     const render = (nodes: BookmarkFileItem[]): string => nodes.map(node => node.type === 'folder'
-        ? `<DT><H3${node.rootKind === 'bar' ? ' PERSONAL_TOOLBAR_FOLDER="true"' : ''}>${escape(node.title)}</H3>\n<DL><p>\n${render(node.children || [])}</DL><p>\n`
+        ? `<DT><H3${node.rootKind === 'bar' ? ' PERSONAL_TOOLBAR_FOLDER="true"' : node.rootKind === 'other' ? ' UNFILED_BOOKMARKS_FOLDER="true"' : ''}>${escape(node.title)}</H3>\n<DL><p>\n${render(node.children || [])}</DL><p>\n`
         : `<DT><A HREF="${escape(node.url || '')}"${node.dateAdded ? ` ADD_DATE="${Math.floor(node.dateAdded / 1000)}"` : ''}>${escape(node.title)}</A>\n`).join('');
     return `<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n${render(items)}</DL><p>\n`;
 }

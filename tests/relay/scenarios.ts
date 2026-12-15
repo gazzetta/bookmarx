@@ -29,6 +29,10 @@ export type Action = { peer?: string } & (
   | { do: 'upload'; expect?: 'ok' | { code: string } }
   | { do: 'ops'; ops: Op[] }
   | { do: 'expectNotification'; within: number }
+  // Website, in the same browser: import a file through "Import, export & paste bookmarks" (a given file, or the
+  // file an earlier webExport in this step downloaded), or download an export and check what it holds.
+  | { do: 'webImport'; file: { name: string; content: string } | { fromExport: 'html' | 'json' } }
+  | { do: 'webExport'; format: 'html' | 'json'; state: string[] }
 );
 
 export interface PeerSpec {
@@ -233,7 +237,89 @@ function r6(run: string): Scenario {
   };
 }
 
-const ALL: Record<string, (run: string) => Scenario> = { R1: r1, R2: r2, R4: r4, R5: r5, R6: r6 };
+// A bookmark file exactly as Chrome writes one (Edge and Brave write the same): only the bar is marked;
+// "Other bookmarks" is a plain top-level folder known only by its name. Built from folder/bookmark ops.
+export function chromeExport(ops: Op[]): string {
+  type Node = { title: string; url?: string; children: Node[] };
+  const roots: Record<Root, Node> = { bar: { title: 'Bookmarks bar', children: [] }, other: { title: 'Other bookmarks', children: [] } };
+  for (const o of ops) {
+    if (o.op !== 'folder' && o.op !== 'bookmark') throw new Error('chromeExport takes folder and bookmark ops only');
+    let at = roots[o.root];
+    for (const part of o.path.slice(0, -1)) {
+      const next = at.children.find(c => !c.url && c.title === part);
+      if (!next) throw new Error(`chromeExport: "${part}" comes before its folder`);
+      at = next;
+    }
+    at.children.push({ title: o.path[o.path.length - 1], ...(o.op === 'bookmark' ? { url: o.url } : {}), children: [] });
+  }
+  const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  let date = 1_700_000_000;
+  const render = (nodes: Node[], pad: string): string => nodes.map(n => n.url
+    ? `${pad}<DT><A HREF="${esc(n.url)}" ADD_DATE="${++date}" ICON="data:image/png;base64,iVBORw0KGgo=">${esc(n.title)}</A>\n`
+    : `${pad}<DT><H3 ADD_DATE="${++date}" LAST_MODIFIED="${date}">${esc(n.title)}</H3>\n${pad}<DL><p>\n${render(n.children, pad + '    ')}${pad}</DL><p>\n`).join('');
+  return `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<!-- This is an automatically generated file.
+     It will be read and overwritten.
+     DO NOT EDIT! -->
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
+<TITLE>Bookmarks</TITLE>
+<H1>Bookmarks</H1>
+<DL><p>
+    <DT><H3 ADD_DATE="${date}" LAST_MODIFIED="${date}" PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3>
+    <DL><p>
+${render(roots.bar.children, '        ')}    </DL><p>
+    <DT><H3 ADD_DATE="${date}" LAST_MODIFIED="${date}">Other bookmarks</H3>
+    <DL><p>
+${render(roots.other.children, '        ')}    </DL><p>
+</DL><p>
+`;
+}
+
+// R3: the website's import and export agree with what every browser syncs, and a backup restores the tree.
+function r3(run: string): Scenario {
+  const m = markers(run);
+  const uni = 'Ünïcödé ✓ & <tags> "quotes"';
+  const file: Op[] = [
+    { op: 'folder', root: 'bar', path: [m.bar] },
+    { op: 'bookmark', root: 'bar', path: [m.bar, 'Example Domain'], url: 'https://example.com/' },
+    { op: 'folder', root: 'bar', path: [m.bar, 'Docs'] },
+    { op: 'bookmark', root: 'bar', path: [m.bar, 'Docs', 'MDN Web Docs'], url: 'https://developer.mozilla.org/en-US/docs/Web' },
+    { op: 'bookmark', root: 'bar', path: [m.bar, 'Docs', 'Duplicate'], url: 'https://example.test/dup?x=1' },
+    { op: 'bookmark', root: 'bar', path: [m.bar, 'Docs', 'Duplicate'], url: 'https://example.test/dup?x=1' },
+    { op: 'folder', root: 'bar', path: [m.bar, uni] },
+    { op: 'bookmark', root: 'bar', path: [m.bar, uni, 'Query & fragment'], url: 'https://example.test/search?b=2&a=A&q=%C3%BC#frag' },
+    { op: 'folder', root: 'bar', path: [m.bar, uni, 'Empty folder'] },
+    { op: 'folder', root: 'other', path: [m.other] },
+    { op: 'bookmark', root: 'other', path: [m.other, 'Other one'], url: 'https://example.org/other' },
+  ];
+  const mac: Op[] = [
+    { op: 'rename', root: 'bar', path: [m.bar, 'Docs'], title: 'Docs (renamed on Mac)' },
+    { op: 'bookmark', root: 'other', path: [m.other, 'Added on Mac'], url: 'https://example.test/mac' },
+  ];
+  const wipe: Op[] = [{ op: 'removeTree', root: 'bar', path: [m.bar] }, { op: 'removeTree', root: 'other', path: [m.other] }];
+  const s0 = apply([], file), s1 = apply(s0, mac);
+  const restore = (format: 'html' | 'json'): Action[] => [
+    { do: 'webExport', format, state: s1 }, { do: 'ops', ops: wipe }, { do: 'expectLocal', state: [] }, { do: 'upload' }, { do: 'expectServer', state: [] },
+    { do: 'webImport', file: { fromExport: format } }, { do: 'expectServer', state: s1 }, { do: 'pull' }, { do: 'expectLocal', state: s1 },
+  ];
+  return {
+    id: 'R3', title: 'Website import and export', plan: 'premium',
+    steps: [
+      { intended: 'windows/msedge', description: 'Import a Chrome bookmark file on the website before any browser has synced. The bar and Other bookmarks land on the browser\'s own roots; pull, upload and pull again add no duplicates; the HTML and JSON exports hold the same tree.',
+        actions: [{ do: 'expectServer', state: [] }, { do: 'webImport', file: { name: 'bookmarks_chrome.html', content: chromeExport(file) } }, { do: 'expectServer', state: s0 },
+          { do: 'pull' }, { do: 'expectLocal', state: s0 }, { do: 'upload' }, { do: 'expectServer', state: s0 }, { do: 'pull' }, { do: 'expectLocal', state: s0 },
+          { do: 'webExport', format: 'html', state: s0 }, { do: 'webExport', format: 'json', state: s0 }] },
+      { intended: 'macos/brave', description: 'Pull, rename a folder, add a bookmark under Other, upload; both website exports show the change.',
+        actions: [...pullCheck(s0), ...change(mac, s1), { do: 'webExport', format: 'html', state: s1 }, { do: 'webExport', format: 'json', state: s1 }] },
+      { intended: 'linux/msedge', description: 'Restore from a JSON backup: download it, delete everything in the browser and upload, import the backup on the website, pull: the tree is back.',
+        actions: [...pullCheck(s1), ...restore('json')] },
+      { intended: 'windows/brave', description: 'Restore from the website\'s own HTML export in a new browser: the same round trip, and both roots come back in place.',
+        actions: [...pullCheck(s1), ...restore('html')] },
+    ],
+  };
+}
+
+const ALL: Record<string, (run: string) => Scenario> = { R1: r1, R2: r2, R3: r3, R4: r4, R5: r5, R6: r6 };
 
 export function scenario(id: string, run: string): Scenario {
   const make = ALL[id];
