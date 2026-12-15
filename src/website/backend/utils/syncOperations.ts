@@ -155,6 +155,18 @@ export function importBrowserSnapshot(userId: string, collectionId: string, body
         const aliases: Record<string, string> = {};
         const processed: any[] = [];
         const sessionId = randomUUID();
+        // What the collection already holds, so a merge reuses an identical item instead of adding a copy: a folder
+        // with the same name in the same folder, a bookmark with the same title and address in the same folder.
+        // Each existing item is used at most once, so duplicates the person really has are kept.
+        const key = (parentId: string | null, title: string, url?: string) => JSON.stringify([parentId ?? '', title, url ?? null]);
+        const held = new Map<string, string[]>();
+        const hold = (k: string, id: string) => held.set(k, [...(held.get(k) ?? []), id]);
+        if (body.mode !== 'replace') {
+            for (const f of db.getFoldersByCollection(collectionId, userId)) if (!f.rootKind) hold(key(f.masterParentId, f.title), f.masterId);
+            for (const b of db.getBookmarksByCollection(collectionId, userId)) hold(key(b.masterParentId, b.title, b.url), b.masterId);
+        }
+        const reuse = (k: string) => held.get(k)?.shift();
+        let foldersCreated = 0, bookmarksCreated = 0;
         const remaining = [...body.folders];
         while (remaining.length) {
             let progress = false;
@@ -168,7 +180,8 @@ export function importBrowserSnapshot(userId: string, collectionId: string, body
                 const root = role && db.getFoldersByCollection(collectionId, userId).find(row => row.rootKind === role);
                 const existing = root?.masterId || db.findActiveCreatedMasterId('folders', rawId, instanceId, userId, collectionId);
                 const masterParentId = role ? null : parent(userId, collectionId, f, instanceId, aliases);
-                const id = existing || db.createFolder({ ...f, browserId: rawId, rootKind: role, masterParentId, userId, collectionId, metadata: body.metadata, sessionId }).masterId;
+                let id = existing || (!role && reuse(key(masterParentId, f.title)));
+                if (!id) { id = db.createFolder({ ...f, browserId: rawId, rootKind: role, masterParentId, userId, collectionId, metadata: body.metadata, sessionId }).masterId; foldersCreated++; }
                 aliases[rawId] = id;
                 processed.push({ success: true, type: 'folder', browserId: rawId, masterId: id });
                 remaining.splice(i, 1); progress = true;
@@ -180,8 +193,12 @@ export function importBrowserSnapshot(userId: string, collectionId: string, body
             const rawId = b.browserId || b.id;
             if (typeof rawId !== 'string') throw new CustomError('Missing browser bookmark ID', 400, 'INVALID_ITEM');
             const existing = db.findActiveCreatedMasterId('bookmarks', rawId, instanceId, userId, collectionId);
-            const id = existing || db.createBookmark({ ...b, browserId: rawId, masterParentId: parent(userId, collectionId, b, instanceId, aliases),
-                userId, collectionId, metadata: body.metadata, sessionId }).masterId;
+            let id: string | null | undefined = existing;
+            if (!id) {
+                const masterParentId = parent(userId, collectionId, b, instanceId, aliases);
+                id = reuse(key(masterParentId, b.title, b.url));
+                if (!id) { id = db.createBookmark({ ...b, browserId: rawId, masterParentId, userId, collectionId, metadata: body.metadata, sessionId }).masterId; bookmarksCreated++; }
+            }
             processed.push({ success: true, type: 'bookmark', browserId: rawId, masterId: id });
         }
         limits(userId, maximum);
@@ -192,7 +209,7 @@ export function importBrowserSnapshot(userId: string, collectionId: string, body
         const eventId = db.createCollectionEvent({ userId, collectionId, type: merge ? 'MERGE_IMPORT' : 'INITIAL_IMPORT',
             sourceBrowser: body.metadata.deviceInfo.browser, sessionId, changesCount: processed.length, snapshot });
         const data = { action: merge ? 'MERGE_COMPLETE' : 'INITIAL_IMPORT_COMPLETE', eventId, sessionId, processed,
-            imported: { folders: body.folders.length, bookmarks: body.bookmarks.length }, bookmarksCreated: body.bookmarks.length, foldersCreated: body.folders.length };
+            imported: { folders: body.folders.length, bookmarks: body.bookmarks.length }, bookmarksCreated, foldersCreated };
         if (operationId) db.recordMutationReceipt(userId, collectionId, operationId, hash, data);
         return data;
     });

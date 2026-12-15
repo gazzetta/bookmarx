@@ -131,10 +131,11 @@ const FNS = {
     else if (op.op === 'removeTree') find(op.path, (n) => chrome.bookmarks.removeTree(n.id, done));
   }),
   // "Updates available" notifications the extension is showing.
-  // Firefox forgets a notification once it fades; its bridge page records the ones shown (see firefox-peer.ts).
+  // Listed notifications, plus (Firefox) the ones shown during this launch: Firefox drops a notification from
+  // getAll() once it fades, so its test copy logs them under __relayShown (see firefox-peer.ts).
   notifications: () => new Promise<string[]>((resolve) => chrome.notifications.getAll((all: Record<string, boolean>) =>
-    resolve([...new Set([...Object.keys(all || {}), ...((globalThis as any).__relayShownNotifications ?? [])])]
-      .filter((id) => id.startsWith('bookmarx-remote-pending:'))))),
+    chrome.storage.local.get('__relayShown', (d: any) =>
+      resolve([...new Set([...Object.keys(all || {}), ...(d.__relayShown || [])])].filter((id) => id.startsWith('bookmarx-remote-pending:')))))),
 };
 
 // One browser in a step, whichever kind it is.
@@ -241,6 +242,8 @@ test(`relay ${scenarioId} step ${stepNo}`, async () => {
   test.setTimeout(300_000);
   const started = Date.now();
   const peers = new Map<string, Driver>();
+  const oldAlerts = new Map<string, Set<string>>();
+  const alertFiles = new Map<string, string>();
   const instanceIds: Record<string, string | undefined> = {};
   const exported = new Map<string, { name: string; content: string }>(); // `${peer}:${format}` -> the last export downloaded
   let error: string | undefined;
@@ -259,6 +262,11 @@ test(`relay ${scenarioId} step ${stepNo}`, async () => {
       }
       const p = await openDriver(`relay-${scenarioId}-${stepNo}-${name}`, profileDir);
       if (!spec.resume) await seedAuth(p, auth);
+      // Alerts a kept browser already had when an earlier step closed it don't count again (Windows keeps them in its
+      // notification centre). A new profile has none.
+      const saved = profileDir && path.join(path.dirname(profileDir), `${path.basename(profileDir)}.alerts.json`);
+      oldAlerts.set(name, new Set(spec.resume && saved && fs.existsSync(saved) ? JSON.parse(fs.readFileSync(saved, 'utf8')) : []));
+      if (saved) alertFiles.set(name, saved);
       peers.set(name, p);
       return p;
     };
@@ -295,13 +303,25 @@ test(`relay ${scenarioId} step ${stepNo}`, async () => {
         await applyOps(await peer(name), action.ops, label);
       } else if (action.do === 'expectNotification') {
         const p = await peer(name);
-        // Chromium keeps the alert listed until it is dismissed. Firefox drops it once it fades, possibly before this
-        // step looks, so there the extension's own record counts too: it is written only after Firefox accepted the alert.
-        const look = async () => ({ ids: await p.run<string[]>('notifications'), state: (await p.storage()).notificationState });
-        const raised = (r: { ids: string[]; state: any }) => r.ids.length > 0 || (engine === 'firefox' && r.state?.remoteCount > 0);
+        // Only an alert shown in this step counts; a saved count from an earlier visit does not.
+        const before = oldAlerts.get(name) ?? new Set<string>();
+        const look = async () => ({ ids: (await p.run<string[]>('notifications')).filter(id => !before.has(id)), state: (await p.storage()).notificationState });
+        const raised = (r: { ids: string[]; state: any }) => r.ids.length > 0;
         const seen = await waitFor(look, raised, action.within);
         checks.push({ name: `${label}"updates available" notification`, pass: raised(seen),
-          detail: `${seen.ids.length} listed; notificationState ${JSON.stringify(seen.state ?? null)}; waited up to ${action.within / 1000}s` });
+          detail: `${seen.ids.length} new shown (${before.size} already there); notificationState ${JSON.stringify(seen.state ?? null)}; waited up to ${action.within / 1000}s` });
+      } else if (action.do === 'openPopup') {
+        const r = await (await peer(name)).message<any>({ action: 'getSyncStatus' });
+        checks.push({ name: `${label}popup status`, pass: !!r?.success, detail: JSON.stringify(r?.data?.pendingChanges ?? r?.error ?? r).slice(0, 200) });
+      } else if (action.do === 'merge') {
+        const r = await (await peer(name)).message<any>({ action: 'mergeIntoMaster' });
+        checks.push({ name: `${label}merge into the account`, pass: !!r?.success,
+          detail: r?.success ? `${r.data?.foldersCreated ?? '?'} folders and ${r.data?.bookmarksCreated ?? '?'} bookmarks added` : JSON.stringify(r?.error ?? r).slice(0, 300) });
+      } else if (action.do === 'expectServerFolders') {
+        const res = await fetch(`${base}/api/v1/sync/master-collection`, { headers: { Authorization: `Bearer ${auth.token}`, 'X-Device-ID': `relay-check-${run}` } });
+        const folders: any[] = ((await res.json()) as any)?.data?.folders ?? [];
+        const n = folders.filter(f => f.title === action.title).length;
+        checks.push({ name: `${label}account has ${action.count} "${action.title}" folder${action.count === 1 ? '' : 's'}`, pass: n === action.count, detail: `${n} found` });
       } else if (action.do === 'webImport') {
         const file = 'fromExport' in action.file ? exported.get(`${name}:${action.file.fromExport}`) : action.file;
         if (!file) throw new Error(`webImport: no ${(action.file as any).fromExport} export was downloaded earlier in this step`);
@@ -334,6 +354,8 @@ test(`relay ${scenarioId} step ${stepNo}`, async () => {
   } finally {
     for (const [name, p] of peers) {
       instanceIds[name] = (await p.storage().catch(() => null))?.browserInstanceId;
+      const saved = alertFiles.get(name);
+      if (saved) fs.writeFileSync(saved, JSON.stringify(await p.run<string[]>('notifications').catch(() => [])));
       await p.close().catch(() => {});
     }
     const pass = !error && checks.length > 0 && checks.every(c => c.pass);

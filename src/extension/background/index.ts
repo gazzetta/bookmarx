@@ -274,6 +274,7 @@ class BackgroundService {
                     .then(result => {
                         console.log('Sync completed with result:', result);
                         sendResponse({ success: result });
+                        if (result) this.refreshNotificationsAfterSync();
                     })
                     .catch(error => {
                         // Check if this is a LimitError with additional details
@@ -479,6 +480,7 @@ class BackgroundService {
                     .then(result => {
                         console.log('Merge completed with result:', result);
                         sendResponse(result);
+                        if (result?.success) this.refreshNotificationsAfterSync();
                     })
                     .catch(error => {
                         console.error('Merge error:', error);
@@ -494,9 +496,15 @@ class BackgroundService {
             if (message.action === 'syncDown') {
                 console.log('Received request to sync down from master');
                 this.syncManager.syncDown()
-                    .then(result => {
+                    .then(async result => {
                         console.log('Sync down completed with result:', result);
+                        // A successful pull applied everything pending: that episode is over.
+                        if (result?.success) {
+                            const state = await this.getNotificationState().catch(() => null);
+                            if (state?.remoteCount) await this.setNotificationState({ ...state, remoteCount: 0 }).catch(() => {});
+                        }
                         sendResponse(result);
+                        if (result?.success) this.refreshNotificationsAfterSync();
                     })
                     .catch(error => {
                         console.error('Sync down error:', error);
@@ -589,6 +597,13 @@ class BackgroundService {
             periodInMinutes: this.statusCheckIntervalMinutes
         });
         await this.checkSyncStatusAndNotify();
+    }
+
+    // A pull or upload ends the pending episode the last alert was about. Check again now, so the saved counts drop
+    // to zero and the next change raises a fresh alert. Without this, a browser closed before the next timed check
+    // kept the old counts and never alerted about later changes.
+    private refreshNotificationsAfterSync(): void {
+        void this.checkSyncStatusAndNotify().catch(error => console.warn('[Notifications] Post-sync check failed:', error));
     }
 
     private async checkSyncStatusAndNotify(): Promise<void> {

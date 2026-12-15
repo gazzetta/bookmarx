@@ -126,6 +126,38 @@ describe('revision and retry integrity', () => {
     expect((await request(app).post('/api/v1/sync').set(headers(u)).send(body)).status).toBe(400);
   });
 
+  it('merging a browser reuses identical folders and bookmarks instead of copying them, and keeps real duplicates', async () => {
+    const u = await account();
+    const other = deviceInfo();
+    db.registerBrowser({ ...other, userId: u.userId, currentCollectionId: u.collectionId, userAgent: 'integrity test B' });
+    const merge = (device: any, folders: any[], bookmarks: any[], operationId: string) => request(app).post('/api/v1/sync/merge')
+      .set({ ...headers(u), 'X-Device-ID': device.deviceId, 'X-Browser-Instance-ID': device.browserInstanceId })
+      .send({ operationId, folders, bookmarks, deviceId: device.deviceId, metadata: syncMetadata(device) });
+    const bar = { id: '1', title: 'Bookmarks bar', parentId: '0', rootKind: 'bar' };
+    const first = await merge(u.device, [bar, { id: 'a-shared', title: 'Shared', parentId: '1' }], [
+      { id: 'a-1', title: 'A', url: 'https://example.test/a', parentId: 'a-shared' },
+      { id: 'a-2', title: 'Dup', url: 'https://example.test/dup', parentId: 'a-shared' },
+      { id: 'a-3', title: 'Dup', url: 'https://example.test/dup', parentId: 'a-shared' }], 'merge-a');
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect(first.body.data).toMatchObject({ foldersCreated: 1, bookmarksCreated: 3 });
+    // A second browser has the same folder and bookmark, one more copy of Dup, the same address under another
+    // title, and a folder of the same name elsewhere.
+    const second = await merge(other, [bar, { id: 'b-shared', title: 'Shared', parentId: '1' }, { id: 'b-inner', title: 'Shared', parentId: 'b-shared' }], [
+      { id: 'b-1', title: 'A', url: 'https://example.test/a', parentId: 'b-shared' },
+      { id: 'b-2', title: 'Dup', url: 'https://example.test/dup', parentId: 'b-shared' },
+      { id: 'b-3', title: 'Dup', url: 'https://example.test/dup', parentId: 'b-shared' },
+      { id: 'b-4', title: 'Dup', url: 'https://example.test/dup', parentId: 'b-shared' },
+      { id: 'b-5', title: 'A renamed', url: 'https://example.test/a', parentId: 'b-shared' }], 'merge-b');
+    expect(second.status, JSON.stringify(second.body)).toBe(200);
+    expect(second.body.data).toMatchObject({ foldersCreated: 1, bookmarksCreated: 2 });
+    const ids = (from: any) => Object.fromEntries(from.body.data.processed.map((p: any) => [p.browserId, p.masterId]));
+    expect(ids(second)['b-shared']).toBe(ids(first)['a-shared']);
+    expect(ids(second)['b-1']).toBe(ids(first)['a-1']);
+    const titles = db.getBookmarksByCollection(u.collectionId, u.userId).map((b: any) => b.title).sort();
+    expect(titles).toEqual(['A', 'A renamed', 'Dup', 'Dup', 'Dup']);
+    expect(db.getFoldersByCollection(u.collectionId, u.userId).filter((f: any) => f.title === 'Shared')).toHaveLength(2);
+  });
+
   it('adds a root the collection lacks when a joining browser saves into it (Firefox Bookmarks Menu)', async () => {
     // The collection was started by a Chromium browser (bar and Other only). Firefox then queues its own menu folder.
     const u = await account();

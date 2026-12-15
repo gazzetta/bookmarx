@@ -94,7 +94,7 @@ Each item gets a one-page checklist. Results are recorded in the same report for
 Submit for public review only when all of these hold:
 
 1. Level A is green on Windows, macOS and Linux. Every installed supported browser passes, and skipped browsers are listed.
-2. Relays R1 to R6 are green across all three operating systems.
+2. Relays R1 to R8 are green across all three operating systems.
 3. Level C checklists are signed off for the trusted-tester store build.
 4. The live blockers are closed: verification email delivery, HTTP→HTTPS and non-www→www redirects.
 
@@ -129,7 +129,13 @@ Submit for public review only when all of these hold:
      - R4: Windows → macOS → Linux refused with BROWSER_LIMIT_REACHED. Pass.
      - R5: Windows → macOS (kept) → Linux uploads → macOS shows "Updates available" and pulls. Pass.
      - R6: three Edge profiles on Windows. Pass.
-   - **Still to do:** R3 (export/import) and Firefox steps. The extension has no export or import; those live on the website (`/collections/:id/export`, `/import`), so R3 drives the website UI on each OS.
+   - **R3 (website import and export)** drives the website's "Import, export & paste bookmarks" panel in each browser: it imports a Chrome-format bookmark file, checks the HTML and JSON downloads, and restores from both. It found that a real Chrome or Edge export put "Other bookmarks" inside the bookmarks bar after import, and so did re-importing BookMarx's own HTML export. Fixed in 3ba88fc: top-level root folders are recognised by name or by Firefox's `UNFILED_BOOKMARKS_FOLDER`, which the export now writes. The import message also counts only folders it adds. Cross-machine run x1215-r3 passed: Windows/Edge imports → macOS/Brave edits → Linux/Edge restores from JSON → Windows/Brave restores from HTML. The Mac's and Linux's JSON backups were byte-for-byte identical.
+   - **Firefox in the relay.** Playwright cannot load extensions into real Firefox, so `tests/relay/firefox-peer.ts` starts it with web-ext and adds a bridge page to a private copy of the extension. The page runs the step's commands with the extension's own APIs; the code is written into a file at launch, so nothing is eval'd. A new profile first starts once without the extension, so Firefox's own starting bookmarks exist before BookMarx, as for a real user. Kept profiles keep the extension's storage across launches (`keepStorageOnUninstall`). Website actions need a Chromium browser.
+   - Firefox found that when a Chromium browser started the account, a Firefox saving into its Bookmarks Menu had its **whole upload refused** (`PARENT_NOT_FOUND`), and the popup offered an upgrade for it. Fixed in 816d9d8: the server adds the missing root, and only plan limits show the upgrade prompt.
+   - **R7 (Firefox with Chromium browsers):** cross-machine run x1215-r7 passed: Windows/Edge → macOS/Firefox → Linux/Firefox → macOS/Firefox reopened → Windows/Brave.
+   - That run's alert check on the reopened Mac passed only on a stale record, which exposed a real bug: the extension never cleared its "already alerted" count after a pull, so a browser closed before its next timed check **never alerted about later changes**. Fixed: a successful pull clears the count and every sync re-checks. The check now counts only alerts shown in that step (a kept browser saves the alerts it had when it closed). On Windows the old code fails R7 step 4 and the fixed code passes; R5 passes too.
+   - **R8 (joining with bookmarks already in the browser):** "merge" used to add everything the browser had, so a browser with the same bookmarks doubled them and every Firefox added another "Mozilla Firefox" folder. Merge now reuses an identical folder (same name, same folder) or bookmark (same title and address, same folder); each existing item is used once, so real duplicates are kept. Pinned in `tests/api/integrity.test.ts`. On Windows, R8 passes: Brave's merge adds only its one extra bookmark, the first Firefox adds its starting folder once, and the second Firefox adds nothing.
+   - **Still to do:** cross-machine runs of R7 (with the alert fix) and R8 after the fixes are pushed.
 5. Publish to trusted testers, then run the Level C checklists.
 6. Coordinator: a reusable T3 workflow or prompt that runs Level A everywhere, then the relays, then publishes the merged report.
 

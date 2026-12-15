@@ -34,11 +34,7 @@ const builtIn = {
 
 function bridgeSource(fns: Record<string, (arg: any) => any>, serverUrl: string): string {
   const table = Object.entries({ ...builtIn, ...fns }).map(([k, f]) => `${JSON.stringify(k)}: (${f.toString()})`).join(',\n');
-  // Firefox drops a notification from notifications.getAll() once it fades, so the bridge also records the ones
-  // Firefox reports as shown; functions can read them from globalThis.__relayShownNotifications.
-  return `globalThis.__relayShownNotifications = [];
-if (chrome.notifications && chrome.notifications.onShown) chrome.notifications.onShown.addListener((id) => globalThis.__relayShownNotifications.push(id));
-const fns = {\n${table}\n};
+  return `const fns = {\n${table}\n};
 const server = ${JSON.stringify(serverUrl)};
 (async () => {
   await fetch(server + '/ready').catch(() => {});
@@ -128,7 +124,12 @@ export async function launchFirefoxPeer(label: string, fns: Record<string, (arg:
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   manifest.background.scripts.push('relay-boot.js');
   fs.writeFileSync(manifestPath, JSON.stringify(manifest));
-  fs.writeFileSync(path.join(ext, 'relay-boot.js'), "chrome.runtime.onInstalled.addListener(() => chrome.tabs.create({ url: chrome.runtime.getURL('relay-bridge.html') }));");
+  // The boot script also logs every notification Firefox shows during this launch (Firefox drops faded ones from
+  // notifications.getAll), under a test-only storage key that starts empty each launch.
+  fs.writeFileSync(path.join(ext, 'relay-boot.js'), `chrome.runtime.onInstalled.addListener(() => chrome.tabs.create({ url: chrome.runtime.getURL('relay-bridge.html') }));
+chrome.storage.local.set({ __relayShown: [] });
+if (chrome.notifications && chrome.notifications.onShown) chrome.notifications.onShown.addListener((id) =>
+  chrome.storage.local.get('__relayShown', (d) => chrome.storage.local.set({ __relayShown: [...(d.__relayShown || []), id] })));`);
   fs.writeFileSync(path.join(ext, 'relay-bridge.html'), '<!doctype html><html><body>BookMarx relay bridge<script src="relay-bridge.js"></script></body></html>');
   fs.writeFileSync(path.join(ext, 'relay-bridge.js'), bridgeSource(fns, serverUrl));
 
@@ -139,22 +140,37 @@ export async function launchFirefoxPeer(label: string, fns: Record<string, (arg:
     '--keep-profile-changes', '--no-reload', '--no-input', '--no-config-discovery',
     '--pref', 'extensions.webextensions.keepStorageOnUninstall=true', '--pref', 'extensions.webextensions.keepUuidOnUninstall=true',
     '--args=-headless'];
-  const child: ChildProcess = isWindows
-    ? spawn('cmd.exe', ['/c', 'npx', '--yes', ...webExt], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
-    : spawn('npx', ['--yes', ...webExt], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-  let log = '';
-  child.stdout?.on('data', (c) => { log += c; });
-  child.stderr?.on('data', (c) => { log += c; });
-  const exited = new Promise<void>((r) => child.on('exit', () => r()));
-
-  const kill = () => {
-    try {
-      if (isWindows) execFileSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-      else process.kill(-child.pid!, 'SIGTERM');
-    } catch { /* already gone */ }
+  // web-ext sometimes fails to reach a Firefox that is slow to start (ECONNREFUSED); one more try is enough.
+  const start = () => {
+    const child: ChildProcess = isWindows
+      ? spawn('cmd.exe', ['/c', 'npx', '--yes', ...webExt], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      : spawn('npx', ['--yes', ...webExt], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const out = { log: '' };
+    child.stdout?.on('data', (c) => { out.log += c; });
+    child.stderr?.on('data', (c) => { out.log += c; });
+    const exited = new Promise<void>((r) => child.on('exit', () => r()));
+    const kill = () => {
+      try {
+        if (isWindows) execFileSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+        else process.kill(-child.pid!, 'SIGTERM');
+      } catch { /* already gone */ }
+    };
+    return { exited, kill, out };
   };
-  const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Firefox did not start the relay bridge within 120s. web-ext said:\n${log.slice(-2000)}`)), 120_000));
-  try { await Promise.race([ready, timeout]); } catch (e) { kill(); server.close(); throw e; }
+  let run = start();
+  for (let attempt = 1; ; attempt++) {
+    const stopped = run.exited.then(() => { throw new Error(`web-ext stopped before the relay bridge started. It said:\n${run.out.log.slice(-2000)}`); });
+    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`Firefox did not start the relay bridge within 120s. web-ext said:\n${run.out.log.slice(-2000)}`)), 120_000));
+    // Both settle later even after a good start (when Firefox closes, or after 120s); mark them handled.
+    stopped.catch(() => {}); timeout.catch(() => {});
+    try { await Promise.race([ready, stopped, timeout]); break; } catch (e) {
+      run.kill();
+      if (attempt >= 2) { server.close(); throw e; }
+      await new Promise((r) => setTimeout(r, 3000));
+      run = start();
+    }
+  }
+  const { exited, kill } = run;
 
   const call = <T>(name: string, arg?: unknown) => new Promise<T>((resolve, reject) => {
     const id = ++seq;

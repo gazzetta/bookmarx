@@ -29,6 +29,12 @@ export type Action = { peer?: string } & (
   | { do: 'upload'; expect?: 'ok' | { code: string } }
   | { do: 'ops'; ops: Op[] }
   | { do: 'expectNotification'; within: number }
+  // Open the popup: it checks with the server and records how many changes are waiting (as the timed check does).
+  | { do: 'openPopup' }
+  // Join the way the popup's "merge" choice does: send everything this browser has into the account.
+  | { do: 'merge' }
+  // How many active folders with this exact name the account holds, anywhere (e.g. Firefox's own starting folder).
+  | { do: 'expectServerFolders'; title: string; count: number }
   // Website, in the same browser: import a file through "Import, export & paste bookmarks" (a given file, or the
   // file an earlier webExport in this step downloaded), or download an export and check what it holds.
   | { do: 'webImport'; file: { name: string; content: string } | { fromExport: 'html' | 'json' } }
@@ -204,7 +210,8 @@ function r5(run: string): Scenario {
     id: 'R5', title: 'Update notification across machines', plan: 'premium',
     steps: [
       { intended: 'windows/msedge', description: 'Build and upload the base tree.', actions: build(base, s0) },
-      { intended: 'macos/brave', description: 'Pull and keep this browser, so it knows it is up to date.', peers: { main: { keep: 'mac' } }, actions: pullCheck(s0) },
+      { intended: 'macos/brave', description: 'Open the popup (it records the changes waiting), pull, and keep this browser, so it knows it is up to date.', peers: { main: { keep: 'mac' } },
+        actions: [{ do: 'openPopup' }, ...pullCheck(s0)] },
       { intended: 'linux/msedge', description: 'Pull, add two bookmarks, upload.', actions: [...pullCheck(s0), ...change(linux, s1)] },
       { intended: 'macos/brave', description: 'Reopen the Mac browser: an "updates available" notification appears within one status check, and a pull brings the changes.', peers: { main: { resume: 'mac' } },
         actions: [{ do: 'expectNotification', within: 90_000 }, { do: 'pull' }, { do: 'expectLocal', state: s1 }] },
@@ -341,7 +348,7 @@ function r7(run: string): Scenario {
     steps: [
       { intended: 'windows/msedge', description: 'A Chromium browser starts the collection: build the fixture tree and upload.', actions: build(fixture.ops, s0) },
       { intended: 'macos/firefox', description: 'Firefox joins: pull (bar and Other land on Firefox\'s toolbar and Other Bookmarks), rename, move, add under Other, upload. Keep this Firefox.',
-        peers: { main: { keep: 'mac' } }, actions: [...pullCheck(s0), ...change(mac, s1)] },
+        peers: { main: { keep: 'mac' } }, actions: [{ do: 'openPopup' }, ...pullCheck(s0), ...change(mac, s1)] },
       { intended: 'linux/firefox', description: 'A second Firefox on another OS: pull, delete a subtree, add a bookmark, upload.', actions: [...pullCheck(s1), ...change(linux, s2)] },
       { intended: 'macos/firefox', description: 'Reopen the Mac\'s Firefox: it is still signed in as the same browser, raises "updates available", and a pull brings Linux\'s changes.',
         peers: { main: { resume: 'mac' } },
@@ -352,7 +359,29 @@ function r7(run: string): Scenario {
   };
 }
 
-const ALL: Record<string, (run: string) => Scenario> = { R1: r1, R2: r2, R3: r3, R4: r4, R5: r5, R6: r6, R7: r7 };
+// R8: browsers that already have bookmarks join with "merge". What the account already holds is not doubled; what is
+// new is added; and each Firefox's own starting bookmarks end up in the account once, not once per Firefox.
+function r8(run: string): Scenario {
+  const m = markers(run);
+  const base = smallBase(m), s0 = apply([], base);
+  const extra: Op[] = [{ op: 'bookmark', root: 'bar', path: [m.bar, 'Folder', 'Only in the joining browser'], url: 'https://example.test/joiner' }];
+  const s1 = apply(s0, extra);
+  const firefoxJoins: Action[] = [{ do: 'merge' }, { do: 'expectServerFolders', title: 'Mozilla Firefox', count: 1 }, { do: 'expectServer', state: s1 },
+    { do: 'pull' }, { do: 'expectLocal', state: s1 }];
+  return {
+    id: 'R8', title: 'Joining with bookmarks already in the browser', plan: 'premium',
+    steps: [
+      { intended: 'windows/msedge', description: 'Start the account: build a small tree and upload.', actions: build(base, s0) },
+      { intended: 'windows/brave', description: 'A browser that already has the same bookmarks, plus one more, joins with "merge": nothing is doubled and the extra one is added.',
+        actions: [{ do: 'ops', ops: [...base, ...extra] }, { do: 'expectLocal', state: s1 }, { do: 'merge' }, { do: 'expectServer', state: s1 }, { do: 'pull' }, { do: 'expectLocal', state: s1 }] },
+      { intended: 'macos/firefox', description: 'Firefox joins with "merge": the account gets its starting "Mozilla Firefox" folder once, and the tree is unchanged.', actions: firefoxJoins },
+      { intended: 'linux/firefox', description: 'A second Firefox joins with "merge": its starting folder matches the first Firefox\'s, so it is not doubled.', actions: firefoxJoins },
+      { intended: 'windows/msedge', description: 'A new browser pulls: the tree is correct, with no duplicates.', actions: pullCheck(s1) },
+    ],
+  };
+}
+
+const ALL: Record<string, (run: string) => Scenario> = { R1: r1, R2: r2, R3: r3, R4: r4, R5: r5, R6: r6, R7: r7, R8: r8 };
 
 export function scenario(id: string, run: string): Scenario {
   const make = ALL[id];
