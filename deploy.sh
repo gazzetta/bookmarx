@@ -26,6 +26,9 @@ REPO_URL="https://github.com/gazzetta/bookmarx.git"
 # The remote's default branch is master (the repo has no `main` branch).
 BRANCH="master"
 DOMAIN="www.bookmarx.cc"
+# The bare name redirects to DOMAIN. Without its own server block it falls through to
+# this box's default_server, which is another site.
+APEX_DOMAIN="bookmarx.cc"
 APP_PORT="3005"
 # The live database lives inside the repo tree; deploy.sh guards it (tracked-
 # file check + pre-reset snapshot + auto-restore). Override if it ever moves.
@@ -191,9 +194,23 @@ upstream bookmarx_app {
     keepalive 64;
 }
 
+# The bare name: send every request to the canonical https://www address, path and query kept.
+server {
+    listen 80;
+    server_name ${APEX_DOMAIN};
+    return 301 https://${DOMAIN}\$request_uri;
+}
+
 server {
     listen 80;
     server_name ${DOMAIN};
+
+    # Cloudflare (Flexible SSL) reaches this origin over http and reports the visitor's own
+    # scheme in X-Forwarded-Proto. Visitors who came in over plain http go to https.
+    # Secure visitors arrive as "https", so this cannot loop.
+    if (\$http_x_forwarded_proto = "http") {
+        return 301 https://${DOMAIN}\$request_uri;
+    }
 
     # Where the website actually lives on disk. This is a reverse-proxy setup, so
     # nginx forwards requests to the Next.js/API app above rather than serving the
@@ -303,7 +320,12 @@ fi
 # Reload Nginx
 if [ "$IS_ROOT" = true ]; then
     log_info "Reloading Nginx..."
-    nginx -t && systemctl reload nginx
+    if nginx -t; then
+        systemctl reload nginx
+    else
+        log_error "nginx config test failed; nginx was NOT reloaded and still runs the previous config. Fix $SITE_CONF and re-run."
+        exit 1
+    fi
 fi
 
 echo ""
