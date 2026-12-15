@@ -1,6 +1,6 @@
 # Chrome Web Store listing — BookMarx
 
-Last updated: 14 December 2026. Draft created and saved under publisher "GasDigital Labs", not submitted. Store item ID: `lkhcbcodokolaflkibhjenpkipcgilop`. Google sign-in redirect for the store build: `https://lkhcbcodokolaflkibhjenpkipcgilop.chromiumapp.org/`. Current launch status: [December audit](docs/LAUNCH-STATUS-2026-12-14.md).
+Last updated: 15 December 2026. Version 1.0.1 submitted for review on 15 December 2026 under publisher "GasDigital Labs", visibility Private (trusted testers only), publish automatically after review. Not public. Store item ID: `lkhcbcodokolaflkibhjenpkipcgilop`. Google sign-in redirect for the store build: `https://lkhcbcodokolaflkibhjenpkipcgilop.chromiumapp.org/`. Current launch status: [December audit](docs/LAUNCH-STATUS-2026-12-14.md).
 
 ## Store listing
 
