@@ -1,6 +1,6 @@
 # Cross-platform test system — design
 
-Status: 15 December 2026. Build steps 1–3 are **done** on Windows and Linux; macOS is waiting on the iMac (see Build order). Everything else is design.
+Status: 15 December 2026. Build steps 1–3 are **done** on Windows, macOS and Linux (see Build order). Everything else is design.
 
 ## Goal
 
@@ -29,7 +29,7 @@ The test runner must be deterministic code. T3 threads only start runs on each m
 | OS | Machine | T3 link | Status |
 | --- | --- | --- | --- |
 | Windows 10 | Gary's PC | this environment | ready |
-| macOS (Intel x64) | Gary's iMac | linked, reachable | needs Claude Code signed in, then repo, Node and browsers |
+| macOS (Intel x64) | Gary's iMac | linked, reachable | ready |
 | Linux | WSL Ubuntu 24.04 on Gary's PC | linked, reachable | ready. GasDigital01 was rejected: it hosts about 25 live sites with 4.6 GB free memory and no browsers |
 
 ## Three levels
@@ -111,10 +111,16 @@ Submit for public review only when all of these hold:
    - Options: `--skip-build` and `--only unit,website,extension,browsers,firefox`. It refuses to start if port 3005 is busy (stop the dev server first). On Linux without a display it uses WSLg's `:0` or `xvfb-run`.
    - The release-package test no longer overwrites `store-assets/`. It writes its images to the test output unless `BOOKMARX_WRITE_STORE_ASSETS=1` is set.
    - Windows 10: 206 passed, 0 failed, 4 skipped (Vivaldi not installed, branded Chrome manual-only, Firefox covered by the probe).
-   - Linux (WSL Ubuntu 24.04): 204 passed, 2 failed, 4 skipped. Both failures are Vivaldi 8.3. It starts and serves DevTools when run by hand, but Playwright can't attach to it, either through the pipe or over CDP. The registry now marks Vivaldi as manual on Linux (`manualOn`), so Linux reports it as skipped with that reason. It's a manual check until after launch.
-   - macOS: waiting for Claude Code to be signed in on the iMac so T3 can run tasks there.
+   - Linux (WSL Ubuntu 24.04): 204 passed, 2 failed, 4 skipped. Both failures are Vivaldi 8.3. It starts and serves DevTools when run by hand, but Playwright can't attach to it, either through the pipe or over CDP. The iMac showed the same failure, so Vivaldi is now `manual` on every platform and is reported as skipped with that reason. Gary decided on 15 Dec to leave it out of testing.
+   - macOS 15.7 (Intel iMac, run through T3): 206 passed, and the only 2 failures were Vivaldi. Edge, Brave, Opera, Helium and Firefox all pass. The iMac has the repo in `~/CODING/bookmarx`, Node 24 through nvm (the default is still 22), and the browsers from Homebrew casks (`helium-browser` for Helium).
 3. **Done 15 Dec.** Linux is WSL Ubuntu 24.04 on Gary's PC, linked to T3 over loopback (`http://127.0.0.1:3774`). It has Edge, Brave, Opera, Vivaldi, Firefox and Chrome from the vendors' apt repositories, Node 24 in `~/.local/node`, and the repo in `~/bookmarx`.
-4. Shared test server, relay test build and the step runner. Build R1, run it across the three machines, then R2 to R6.
+4. Shared test server and step runner, plus R1. **Built and rehearsed 15 Dec. The cross-machine run is in progress.**
+   - `npm run relay:server` runs on the coordinator PC. It starts a throwaway backend on port 3015 with a temp database and with email and payments off, and writes `test-results/relay/server.json`. It can't run alongside the dev server, because Next.js allows one dev server per folder.
+   - `npm run relay -- --scenario R1 --step <n> --run <id> --server http://192.168.1.56:3015 [--browser <id>]` runs one step on any machine. It bridges that machine's `localhost:3005` to the relay server, so the normal unpacked test build works unchanged and no special relay build is needed. It writes `test-results/relay/<id>/step-<n>.json`.
+   - **Account:** derived from the run ID (`relay-<id>@bookmarx.test`). Step 1 runs on the server's PC, verifies the account and grants it premium in the database.
+   - **Checks:** each step checks the server tree, pulls, then checks the browser tree before acting. It applies its changes, uploads, and checks the server again. Trees are compared as sorted path lists, which catches duplicates, missing items and resurrected items. The root (bar/other) is checked on both sides. The test finds a browser's roots by their visible name: Opera's `folderType: other` root is "Imported Bookmarks", and its real "Other bookmarks" has id 5.
+   - **Network:** Gary's PC needs the inbound firewall rule "BookMarx relay test server" (TCP 3015, LocalSubnet) and the home network set to Private. An old Public-only block rule for nvm's Node v24.16.0 otherwise overrides the allow rule.
+   - **Rehearsal on Windows** (Opera, Brave, Opera, Helium): all 4 steps pass. Firefox steps and R2 to R6 are still to do.
 5. Publish to trusted testers, then run the Level C checklists.
 6. Coordinator: a reusable T3 workflow or prompt that runs Level A everywhere, then the relays, then publishes the merged report.
 

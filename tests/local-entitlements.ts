@@ -24,7 +24,7 @@ export function issueLocalTestVerificationToken(baseUrl: string, userId: string,
 }
 
 export function verifyLocalTestEmail(baseUrl: string, userId: string, email: string): void {
-  if (!['localhost', '127.0.0.1'].includes(new URL(baseUrl).hostname) || !/^(free-l[23]-|firefox-probe-).+@bookmarx\.test$/.test(email)) {
+  if (!['localhost', '127.0.0.1'].includes(new URL(baseUrl).hostname) || !/^(free-l[23]-|firefox-probe-|relay-).+@bookmarx\.test$/.test(email)) {
     throw new Error('Verified fixtures require a newly registered synthetic account on localhost');
   }
   const require = createRequire(path.resolve('src/website/package.json'));
@@ -41,7 +41,7 @@ export function verifyLocalTestEmail(baseUrl: string, userId: string, email: str
 // Test-side fixture only. There is no privileged entitlement endpoint in the application.
 export function grantLocalTestPremium(baseUrl: string, userId: string, email: string): void {
   const origin = new URL(baseUrl);
-  if (!['localhost', '127.0.0.1'].includes(origin.hostname) || !/^free-l[23]-.*@bookmarx\.test$/.test(email)) {
+  if (!['localhost', '127.0.0.1'].includes(origin.hostname) || !/^(free-l[23]-|relay-).*@bookmarx\.test$/.test(email)) {
     throw new Error('Local premium fixtures require localhost and a newly registered synthetic test account');
   }
   const require = createRequire(path.resolve('src/website/package.json'));

@@ -14,20 +14,18 @@
 // Options: --skip-build, --only unit,website,extension,browsers,firefox
 // Exit code 1 when anything failed. Missing browsers are listed as skipped, never passed.
 
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import * as crypto from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
-import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { currentPlatform } from '../browsers/registry.ts';
+import { startTestServer, type TestServer } from '../support/test-server.ts';
 
 type Status = 'pass' | 'fail' | 'skipped';
 interface Step { id: string; status: Status; durationMs: number; log: string; detail?: string }
 interface TestRow { suite: string; file: string; title: string; status: Status; reason?: string; evidence?: string[] }
 
 const root = path.resolve(import.meta.dirname, '../..');
-const website = path.join(root, 'src/website');
 const extension = path.join(root, 'src/extension');
 const platform = currentPlatform();
 const isWin = process.platform === 'win32';
@@ -79,13 +77,6 @@ async function step(id: string, fn: () => Promise<{ status: Status; log: string;
 }
 
 const nodeArgs = (script: string, scriptArgs: string[]): string[] => ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', script, ...scriptArgs];
-
-function portFree(port: number): Promise<boolean> {
-  return new Promise(resolve => {
-    const srv = net.createServer().once('error', () => resolve(false)).once('listening', () => srv.close(() => resolve(true)));
-    srv.listen(port);
-  });
-}
 
 // ── result parsers ───────────────────────────────────────────────────────────
 
@@ -146,50 +137,23 @@ if (platform === 'linux' && headedNeeded && !process.env.DISPLAY && !process.env
 
 // ── throwaway backend ────────────────────────────────────────────────────────
 
-let server: ChildProcess | null = null;
+let server: TestServer | null = null;
 const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmarx-machine-'));
 const dbPath = path.join(dbDir, 'bookmarx.db');
 
 async function startServer(): Promise<{ status: Status; log: string; detail?: string }> {
   const log = path.join(logDir, 'server.log');
-  if (!(await portFree(PORT))) return { status: 'fail', log: '', detail: `port ${PORT} is in use. Stop the dev server first; the extension test build only talks to localhost:${PORT}` };
-  const tsx = path.join(website, 'node_modules/tsx/dist/cli.mjs');
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    NODE_ENV: 'development', PORT: String(PORT), DATABASE_PATH: dbPath,
-    JWT_SECRET: crypto.randomBytes(32).toString('hex'),
-    // Blanked so .env / .env.local cannot fill them: no real email, payments or analytics from a test run.
-    RESEND_API_KEY: '', PAYPAL_CLIENT_ID: '', PAYPAL_CLIENT_SECRET: '', PAYPAL_WEBHOOK_ID: '', PAYPAL_ENVIRONMENT: 'sandbox',
-    POLAR_ACCESS_TOKEN: '', POLAR_WEBHOOK_SECRET: '', GOOGLE_ANALYTICS_ID: '', NEXT_PUBLIC_GOOGLE_ANALYTICS_ID: '',
-    BOOKMARX_PREMIUM_EMAIL: '', BOOKMARX_PREMIUM_PASSWORD: '',
-  };
-  const out = fs.openSync(log, 'w');
-  server = spawn(process.execPath, [tsx, 'server.ts'], { cwd: website, env, stdio: ['ignore', out, out], detached: !isWin });
-  const deadline = Date.now() + 180_000;
-  while (Date.now() < deadline) {
-    if (server.exitCode !== null) return { status: 'fail', log, detail: 'server exited during start (see log)' };
-    try {
-      if ((await fetch(`${BASE}/health`)).ok) {
-        await fetch(`${BASE}/`).catch(() => {}); // first page compile, so the first website test doesn't time out
-        return { status: 'pass', log, detail: `database ${dbPath}` };
-      }
-    } catch { /* not up yet */ }
-    await new Promise(r => setTimeout(r, 1000));
-  }
-  return { status: 'fail', log, detail: 'server did not answer /health within 180 s' };
-}
-
-function stopServer() {
-  if (!server || server.exitCode !== null) return;
   try {
-    if (isWin) spawnSync('taskkill', ['/pid', String(server.pid), '/T', '/F']);
-    else process.kill(-server.pid!, 'SIGTERM');
-  } catch { /* already gone */ }
-  server = null;
+    server = await startTestServer({ port: PORT, dbPath, log });
+    return { status: 'pass', log, detail: `database ${dbPath}` };
+  } catch (e) {
+    return { status: 'fail', log, detail: (e as Error).message };
+  }
 }
 
 function cleanup() {
-  stopServer();
+  server?.stop();
+  server = null;
   try { fs.rmSync(dbDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch { /* reported by leaving it */ }
 }
 process.on('SIGINT', () => { cleanup(); process.exit(130); });
