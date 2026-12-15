@@ -319,7 +319,40 @@ function r3(run: string): Scenario {
   };
 }
 
-const ALL: Record<string, (run: string) => Scenario> = { R1: r1, R2: r2, R3: r3, R4: r4, R5: r5, R6: r6 };
+// R7: real Firefox (on macOS and Linux) and Chromium browsers share one collection. Firefox joins a collection a
+// Chromium browser started, so its own Bookmarks Menu is new to the server; its roots map onto the others'.
+function r7(run: string): Scenario {
+  const m = markers(run);
+  const fixture = r1(run).steps[0].actions.find(a => a.do === 'ops') as { do: 'ops'; ops: Op[] };
+  const uni = 'Ünïcödé ✓ & <tags> "quotes"';
+  const s0 = apply([], fixture.ops);
+  const mac: Op[] = [
+    { op: 'rename', root: 'bar', path: [m.bar, 'Docs'], title: 'Docs (renamed in Firefox)' },
+    { op: 'move', root: 'bar', path: [m.bar, 'Example Domain'], to: [m.bar, 'Docs (renamed in Firefox)'] },
+    { op: 'bookmark', root: 'other', path: [m.other, 'Added in Firefox on Mac'], url: 'https://example.test/ff-mac' },
+  ];
+  const linux: Op[] = [
+    { op: 'removeTree', root: 'bar', path: [m.bar, uni] },
+    { op: 'bookmark', root: 'bar', path: [m.bar, 'Docs (renamed in Firefox)', 'Added in Firefox on Linux'], url: 'https://example.test/ff-linux' },
+  ];
+  const s1 = apply(s0, mac), s2 = apply(s1, linux);
+  return {
+    id: 'R7', title: 'Firefox with Chromium browsers', plan: 'premium',
+    steps: [
+      { intended: 'windows/msedge', description: 'A Chromium browser starts the collection: build the fixture tree and upload.', actions: build(fixture.ops, s0) },
+      { intended: 'macos/firefox', description: 'Firefox joins: pull (bar and Other land on Firefox\'s toolbar and Other Bookmarks), rename, move, add under Other, upload. Keep this Firefox.',
+        peers: { main: { keep: 'mac' } }, actions: [...pullCheck(s0), ...change(mac, s1)] },
+      { intended: 'linux/firefox', description: 'A second Firefox on another OS: pull, delete a subtree, add a bookmark, upload.', actions: [...pullCheck(s1), ...change(linux, s2)] },
+      { intended: 'macos/firefox', description: 'Reopen the Mac\'s Firefox: it is still signed in as the same browser, raises "updates available", and a pull brings Linux\'s changes.',
+        peers: { main: { resume: 'mac' } },
+        actions: [{ do: 'expectLocal', state: s1 }, { do: 'expectNotification', within: 90_000 }, { do: 'pull' }, { do: 'expectLocal', state: s2 }, { do: 'upload' }, { do: 'expectServer', state: s2 }] },
+      { intended: 'windows/brave', description: 'A new Chromium browser pulls the final tree: no duplicates, nothing resurrected, and a second pull changes nothing.',
+        actions: [...pullCheck(s2), { do: 'pull' }, { do: 'expectLocal', state: s2 }] },
+    ],
+  };
+}
+
+const ALL: Record<string, (run: string) => Scenario> = { R1: r1, R2: r2, R3: r3, R4: r4, R5: r5, R6: r6, R7: r7 };
 
 export function scenario(id: string, run: string): Scenario {
   const make = ALL[id];

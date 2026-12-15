@@ -4,6 +4,7 @@ import { CustomError } from './errors';
 import { safeBookmarkUrl } from './bookmarkFiles';
 
 const sourceRoots: Record<string, string> = { '1': 'bar', '2': 'other', '3': 'mobile', toolbar_____: 'bar', unfiled_____: 'other', menu________: 'menu', mobile______: 'mobile' };
+const rootTitles: Record<string, string> = { bar: 'Bookmarks bar', other: 'Other bookmarks', mobile: 'Mobile bookmarks', menu: 'Bookmarks menu' };
 const roleNames: Record<string, string> = { 'bookmarks bar': 'bar', 'bookmarks toolbar': 'bar', 'favourites bar': 'bar', 'favorites bar': 'bar',
     'other bookmarks': 'other', 'other favourites': 'other', 'other favorites': 'other', 'bookmarks menu': 'menu', 'mobile bookmarks': 'mobile',
     'imported bookmarks': 'imported', 'unsorted bookmarks': 'unsorted' };
@@ -43,8 +44,16 @@ function resolveParent(userId: string, collectionId: string, data: any, instance
     const own = db.getFoldersByCollection(collectionId, userId).find(f => f.browserId === data.parentId && f.browserInstanceId === instanceId);
     if (own) return own.masterId;
     const role = sourceRoots[data.parentId];
-    const root = role && db.getFoldersByCollection(collectionId, userId).find(f => f.rootKind === role);
-    if (root) return root.masterId;
+    if (role) {
+        const folders = db.getFoldersByCollection(collectionId, userId);
+        const root = folders.find(f => f.rootKind === role);
+        if (root) return root.masterId;
+        // A root this collection hasn't seen: e.g. Firefox's Bookmarks Menu when a Chromium browser started the
+        // collection. Add it, as a full upload would, instead of refusing the browser's whole upload.
+        return db.createFolder({ browserId: data.parentId, userId, collectionId, title: rootTitles[role], parentId: '0', masterParentId: null,
+            rootKind: role, position: folders.filter(f => f.rootKind && !f.masterParentId).length,
+            metadata: { deviceInfo: { browserInstanceId: instanceId } } }).masterId;
+    }
     throw new CustomError('Parent folder is not in this browser and collection', 400, 'PARENT_NOT_FOUND');
 }
 function limits(userId: string, maximum: number): void {

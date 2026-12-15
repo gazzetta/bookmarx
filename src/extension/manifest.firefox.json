@@ -19,7 +19,7 @@
     ],
     "browser_specific_settings": {
         "gecko": {
-            "id": "bookmarx@example.com",
+            "id": "extension@bookmarx.cc",
             "strict_min_version": "142.0",
             "data_collection_permissions": { "required": ["bookmarksInfo", "personallyIdentifyingInfo", "authenticationInfo"], "optional": [] }
         }

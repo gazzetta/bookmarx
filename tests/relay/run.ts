@@ -12,7 +12,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as path from 'node:path';
-import { automatedChromium, currentPlatform } from '../browsers/registry.ts';
+import { automatedChromium, currentPlatform, resolveBrowser } from '../browsers/registry.ts';
 import { portFree } from '../support/test-server.ts';
 import { scenario } from './scenarios.ts';
 
@@ -33,6 +33,8 @@ if (!step) { console.error(`${scenarioId} has ${sc.steps.length} steps`); proces
 
 const platform = currentPlatform();
 const automated = automatedChromium().filter(b => b.status === 'installed').map(b => b.id as string);
+// Real Firefox runs through web-ext with a bridge page (tests/relay/firefox-peer.ts); website actions need Chromium.
+if (resolveBrowser('firefox').status === 'installed') automated.push('firefox');
 const intended = step.intended.split('/');
 const browser = arg('browser') ?? (intended[0] === platform && automated.includes(intended[1]) ? intended[1] : 'chromium');
 if (!automated.includes(browser)) { console.error(`${browser} is not an installed automated browser here. Installed: ${automated.join(', ')}`); process.exit(2); }
@@ -55,8 +57,9 @@ try {
 if (!args.includes('--skip-build')) {
   const isWin = process.platform === 'win32';
   console.log('Building the extension…');
-  const r = spawnSync(isWin ? 'npm run build:chrome' : 'npm', isWin ? [] : ['run', 'build:chrome'], { cwd: path.join(root, 'src/extension'), shell: isWin, stdio: 'ignore' });
-  if (r.status !== 0) { console.error('Extension build failed (run npm run build:chrome in src/extension to see why)'); process.exit(1); }
+  const script = browser === 'firefox' ? 'build:firefox' : 'build:chrome';
+  const r = spawnSync(isWin ? `npm run ${script}` : 'npm', isWin ? [] : ['run', script], { cwd: path.join(root, 'src/extension'), shell: isWin, stdio: 'ignore' });
+  if (r.status !== 0) { console.error(`Extension build failed (run npm run ${script} in src/extension to see why)`); process.exit(1); }
 }
 
 // Bridge localhost:3005 (IPv4 and IPv6) to the relay server.

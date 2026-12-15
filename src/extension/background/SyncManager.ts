@@ -465,7 +465,8 @@ export class SyncManager {
                 // Keep the server's error code. Without it the popup can't show the
                 // upgrade prompt for BROWSER_LIMIT_REACHED and gets a bare status code.
                 const body = await response.json().catch(() => null);
-                if (body?.error?.code) {
+                // Only plan limits get the upgrade prompt; other refusals (e.g. a bad parent) are plain errors.
+                if (body?.error?.code && (body.error.upgradeUrl || /LIMIT|PREMIUM/.test(body.error.code))) {
                     return {
                         success: false,
                         error: body.error.message || `Server returned ${response.status}`,
@@ -476,6 +477,7 @@ export class SyncManager {
                         }
                     };
                 }
+                if (body?.error?.message) return { success: false, error: body.error.message };
                 throw new Error(`Server returned ${response.status}`);
             }
 

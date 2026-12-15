@@ -126,6 +126,31 @@ describe('revision and retry integrity', () => {
     expect((await request(app).post('/api/v1/sync').set(headers(u)).send(body)).status).toBe(400);
   });
 
+  it('adds a root the collection lacks when a joining browser saves into it (Firefox Bookmarks Menu)', async () => {
+    // The collection was started by a Chromium browser (bar and Other only). Firefox then queues its own menu folder.
+    const u = await account();
+    const changes = [
+      { operationId: 'ff-1', type: 'CREATE', data: { type: 'folder', id: 'ffFolder____', browserId: 'ffFolder____', title: 'Mozilla Firefox', parentId: 'menu________' } },
+      { operationId: 'ff-2', type: 'CREATE', data: { type: 'bookmark', id: 'ffBookmark__', browserId: 'ffBookmark__', title: 'Get Help', url: 'https://support.mozilla.org/', parentId: 'ffFolder____' } },
+    ];
+    const body = { changes, deviceId: u.device.deviceId, metadata: syncMetadata(u.device) };
+    const res = await request(app).post('/api/v1/sync').set(headers(u)).send(body);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const folders = db.getFoldersByCollection(u.collectionId, u.userId);
+    const menu = folders.filter((f: any) => f.rootKind === 'menu');
+    expect(menu).toHaveLength(1);
+    expect(menu[0]).toMatchObject({ masterParentId: null, parentId: '0' });
+    expect(folders.find((f: any) => f.title === 'Mozilla Firefox')?.masterParentId).toBe(menu[0].masterId);
+    // A retry, and a later save into the same root, reuse it.
+    expect((await request(app).post('/api/v1/sync').set(headers(u)).send(body)).status).toBe(200);
+    body.changes = [{ operationId: 'ff-3', type: 'CREATE', data: { type: 'bookmark', id: 'ffLater_____', browserId: 'ffLater_____', title: 'Later', url: 'https://example.test/later', parentId: 'menu________' } }];
+    expect((await request(app).post('/api/v1/sync').set(headers(u)).send(body)).status).toBe(200);
+    expect(db.getFoldersByCollection(u.collectionId, u.userId).filter((f: any) => f.rootKind === 'menu')).toHaveLength(1);
+    // An unknown parent is still refused.
+    body.changes = [{ operationId: 'ff-4', type: 'CREATE', data: { type: 'bookmark', id: 'ffBad_______', browserId: 'ffBad_______', title: 'Bad', url: 'https://example.test/bad', parentId: 'nowhere' } }];
+    expect((await request(app).post('/api/v1/sync').set(headers(u)).send(body)).status).toBe(400);
+  });
+
   it('resolves a restored folder parent within the same create batch, including an idempotent retry', async () => {
     const u = await account();
     const body = { deviceId: u.device.deviceId, metadata: syncMetadata(u.device), changes: [
