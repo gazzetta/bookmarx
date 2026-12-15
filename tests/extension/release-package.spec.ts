@@ -60,9 +60,11 @@ test('the actual production package signs in, syncs, loads its collection and co
     await expect(popup.locator('#pendingUpCount')).toHaveText('0');
     await expect(popup.locator('#pendingDownCount')).toHaveText('0');
     await expect(popup.locator('#debugToggle')).toHaveCount(0);
-    const assets = path.resolve('store-assets'); fs.mkdirSync(assets, { recursive: true });
+    // Store images are rewritten only on request; normal runs keep them with the test evidence.
+    const assets = process.env.BOOKMARX_WRITE_STORE_ASSETS === '1' ? path.resolve('store-assets') : test.info().outputPath('store-assets');
+    fs.mkdirSync(assets, { recursive: true });
     const screenshot = await popup.locator('.popup-container').screenshot();
-    await require('../../scripts/compose-store-assets.cjs')(screenshot);
+    await require('../../scripts/compose-store-assets.cjs')(screenshot, assets);
     const collection = await context.newPage();
     await collection.goto(`chrome-extension://${id}/pages/master-collection.html`);
     await expect(collection.getByText('MDN Web Docs', { exact: true })).toBeVisible();

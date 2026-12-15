@@ -26,6 +26,9 @@ export interface BrowserEntry {
   bundled?: boolean;
   paths: Partial<Record<Platform, string[]>>;
   note?: string;
+  // Platforms where an otherwise automated browser can't be driven, with the reason.
+  // It resolves as manual there, so reports list it as skipped with that reason.
+  manualOn?: Partial<Record<Platform, string>>;
 }
 
 export interface ResolvedBrowser extends BrowserEntry {
@@ -70,6 +73,7 @@ export const BROWSERS: BrowserEntry[] = [
   },
   {
     id: 'vivaldi', label: 'Vivaldi', family: 'chromium', mode: 'automated',
+    manualOn: { linux: 'Vivaldi 8.3 on Linux starts, but Playwright cannot attach to it (pipe or CDP); check it by hand.' },
     paths: {
       windows: [`${localAppData}/Vivaldi/Application/vivaldi.exe`, `${programFiles}/Vivaldi/Application/vivaldi.exe`],
       macos: ['/Applications/Vivaldi.app/Contents/MacOS/Vivaldi'],
@@ -118,7 +122,8 @@ export function resolveBrowser(id: BrowserId, platform: Platform = currentPlatfo
   const entry = BROWSERS.find((b) => b.id === id);
   if (!entry) throw new Error(`Unknown browser: ${id}`);
   const envVar = envVarFor(id);
-  const base = { ...entry, platform, envVar };
+  const manualReason = entry.manualOn?.[platform];
+  const base = { ...entry, platform, envVar, ...(manualReason ? { mode: 'manual' as const, note: manualReason } : {}) };
   const override = process.env[envVar];
   if (override) {
     // An override that points nowhere is a setup mistake: report it as missing, not silently ignored.

@@ -11,6 +11,7 @@
     "test:ci": "vitest run --reporter=default --reporter=junit --outputFile=test-results.junit.xml",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "test:browsers": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/browsers/check.ts --launch --json test-results/browsers.json",
+    "test:machine": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/machine/run.ts",
     "test:mobile": "vitest run --config vitest.mobile.config.ts",
     "typecheck:mobile": "tsc --noEmit -p src/mobile/tsconfig.json && tsc --noEmit -p tsconfig.mobile-tests.json"
   },

@@ -1,6 +1,6 @@
 # Cross-platform test system — design
 
-Status: 14 December 2026. Build step 1 is **done** on Windows (see Build order). Everything else is design.
+Status: 15 December 2026. Build steps 1–3 are **done** on Windows and Linux; macOS is waiting on the iMac (see Build order). Everything else is design.
 
 ## Goal
 
@@ -29,8 +29,8 @@ The test runner must be deterministic code. T3 threads only start runs on each m
 | OS | Machine | T3 link | Status |
 | --- | --- | --- | --- |
 | Windows 10 | Gary's PC | this environment | ready |
-| macOS (Intel x64) | Gary's iMac | linked, reachable | needs repo, Node and browsers |
-| Linux | WSL Ubuntu 24.04 on Gary's PC, or GasDigital01 (Ubuntu 24.04, live server) | not linked | **decision needed**: GasDigital01 hosts about 25 live sites with 4.6 GB free memory and 18 GB free disk, and has no browsers or xvfb |
+| macOS (Intel x64) | Gary's iMac | linked, reachable | needs Claude Code signed in, then repo, Node and browsers |
+| Linux | WSL Ubuntu 24.04 on Gary's PC | linked, reachable | ready. GasDigital01 was rejected: it hosts about 25 live sites with 4.6 GB free memory and no browsers |
 
 ## Three levels
 
@@ -106,8 +106,14 @@ Submit for public review only when all of these hold:
    - The Firefox probe now finds Firefox through the registry and starts and stops it on macOS and Linux too.
    - Playwright now writes to `test-results/latest-*`, so runs no longer delete the committed audit evidence.
    - Windows result: Chromium 149, Edge 159, Brave 159, Opera 142 and Helium (Chromium 141) all load the extension. The matrix passed 4 and skipped Vivaldi (not installed), and the Firefox 162 probe passed.
-2. `test:machine` with its throwaway backend and `summary.json`. Run it on Windows, then on the iMac via T3.
-3. Link a Linux machine and run Level A there.
+2. **Done 15 Dec on Windows and Linux.** `npm run test:machine` (`tests/machine/run.ts`):
+   - It builds both extension builds, runs the unit tests, and starts a throwaway backend on port 3005. That backend uses a fresh database in the temp folder and blanks the email, PayPal, Polar and analytics keys, so a run can't send mail or touch payments. The script then runs the website and extension suites, the browser check and the Firefox probe, deletes the database, and writes `test-results/machine/<os>-<timestamp>/summary.json` with every test's pass, fail or skipped status, its reason and its evidence paths.
+   - Options: `--skip-build` and `--only unit,website,extension,browsers,firefox`. It refuses to start if port 3005 is busy (stop the dev server first). On Linux without a display it uses WSLg's `:0` or `xvfb-run`.
+   - The release-package test no longer overwrites `store-assets/`. It writes its images to the test output unless `BOOKMARX_WRITE_STORE_ASSETS=1` is set.
+   - Windows 10: 206 passed, 0 failed, 4 skipped (Vivaldi not installed, branded Chrome manual-only, Firefox covered by the probe).
+   - Linux (WSL Ubuntu 24.04): 204 passed, 2 failed, 4 skipped. Both failures are Vivaldi 8.3. It starts and serves DevTools when run by hand, but Playwright can't attach to it, either through the pipe or over CDP. The registry now marks Vivaldi as manual on Linux (`manualOn`), so Linux reports it as skipped with that reason. It's a manual check until after launch.
+   - macOS: waiting for Claude Code to be signed in on the iMac so T3 can run tasks there.
+3. **Done 15 Dec.** Linux is WSL Ubuntu 24.04 on Gary's PC, linked to T3 over loopback (`http://127.0.0.1:3774`). It has Edge, Brave, Opera, Vivaldi, Firefox and Chrome from the vendors' apt repositories, Node 24 in `~/.local/node`, and the repo in `~/bookmarx`.
 4. Shared test server, relay test build and the step runner. Build R1, run it across the three machines, then R2 to R6.
 5. Publish to trusted testers, then run the Level C checklists.
 6. Coordinator: a reusable T3 workflow or prompt that runs Level A everywhere, then the relays, then publishes the merged report.

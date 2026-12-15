@@ -75,3 +75,4 @@ coverage/
 *.local.txt
 test-results/latest-*/
 test-results/browsers.json
+test-results/machine/

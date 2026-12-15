@@ -1,9 +1,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const sharp = require('../src/website/node_modules/sharp');
-const destination = path.resolve(__dirname, '../store-assets');
+const storeAssets = path.resolve(__dirname, '../store-assets');
 
-module.exports = async function compose(popupScreenshot) {
+// destination defaults to the committed store-assets folder; tests pass their own output folder.
+module.exports = async function compose(popupScreenshot, destination = storeAssets) {
   fs.mkdirSync(destination, { recursive: true });
   const background = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800">
     <rect width="1280" height="800" fill="#FBF8F3"/>
