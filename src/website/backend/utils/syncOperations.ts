@@ -13,7 +13,22 @@ function validateItem(item: any, bookmark: boolean): void {
         (bookmark && (typeof item.url !== 'string' || !item.url.trim() || item.url.length > 100000))) throw new CustomError('Invalid bookmark or folder', 400, 'INVALID_ITEM');
     if (bookmark) safeBookmarkUrl(item.url);
 }
-function parent(userId: string, collectionId: string, data: any, instanceId: string, aliases: Record<string, string> = {}): string | null {
+// Resolves the master parent of an uploaded item. When the parent folder was deleted by another browser
+// while this one was offline, the item goes to the nearest folder that still exists instead of failing the upload.
+function parent(userId: string, collectionId: string, data: any, instanceId: string, aliases: Record<string, string> = {}, out?: { rescued?: boolean }): string | null {
+    try {
+        return resolveParent(userId, collectionId, data, instanceId, aliases);
+    } catch (error) {
+        const ref = data.parentId && aliases[data.parentId] ? { masterId: aliases[data.parentId] }
+            : data.masterParentId ? { masterId: data.masterParentId }
+            : data.parentId ? { masterId: data.parentId } : null;
+        const rescued = ref && (db.nearestActiveAncestorOfDeletedFolder(userId, collectionId, ref)
+            ?? (data.parentId ? db.nearestActiveAncestorOfDeletedFolder(userId, collectionId, { browserId: data.parentId, browserInstanceId: instanceId }) : null));
+        if (rescued) { if (out) out.rescued = true; return rescued; }
+        throw error;
+    }
+}
+function resolveParent(userId: string, collectionId: string, data: any, instanceId: string, aliases: Record<string, string> = {}): string | null {
     if (data.parentId && aliases[data.parentId]) {
         db.validateParent(userId, collectionId, aliases[data.parentId]);
         return aliases[data.parentId];
@@ -43,12 +58,20 @@ export function applySync(userId: string, collectionId: string, body: any, maxim
         const revisionBefore = db.getCollectionRevision(userId, collectionId);
         const results: any[] = [];
         const aliases: Record<string, string> = {};
+        // Items placed somewhere other than where this browser put them (their folder was deleted elsewhere).
+        // They are not marked as already applied, so this browser's next pull moves them to where they now are.
+        const rescuedIds = new Set<string>();
         for (const change of body.changes) {
             if (!change?.data) throw new CustomError('Invalid sync change', 400, 'INVALID_SYNC');
             const data = change.data;
             const metadata = change.metadata || body.metadata;
             if (metadata.deviceInfo?.browserInstanceId !== instanceId) throw new CustomError('Change browser identity does not match', 400, 'DEVICE_MISMATCH');
             const kind = data.type === 'bookmark' || data.type === 'folder' ? data.type : data.masterId ? db.findMasterItemKind(data.masterId, userId) : db.findBrowserItemKind(data.browserId || data.id, instanceId, userId);
+            if (!kind && change.type !== 'CREATE') {
+                // Edited or deleted here after another browser deleted it: the delete wins and the rest of the upload still applies.
+                const deletedKind = db.findDeletedItemKind({ masterId: data.masterId, browserId: data.browserId || data.id, browserInstanceId: instanceId }, userId);
+                if (deletedKind) { results.push({ success: true, type: deletedKind, browserId: data.browserId || data.id, masterId: data.masterId, duplicate: false, superseded: 'deleted' }); continue; }
+            }
             if (!kind) throw new CustomError('Bookmark type could not be resolved', 400, 'INVALID_ITEM');
             const hash = createHash('sha256').update(JSON.stringify({ type: change.type, data })).digest('hex');
             const operationId = change.operationId ? `sync:${instanceId}:${change.operationId}` : undefined;
@@ -66,20 +89,31 @@ export function applySync(userId: string, collectionId: string, body: any, maxim
                 const existing = db.findActiveCreatedMasterId(kind === 'bookmark' ? 'bookmarks' : 'folders', details.browserId, instanceId, userId, collectionId);
                 if (existing) { masterId = existing; duplicate = true; }
                 else {
-                    const masterParentId = parent(userId, collectionId, data, instanceId, aliases);
+                    const where: { rescued?: boolean } = {};
+                    const masterParentId = parent(userId, collectionId, data, instanceId, aliases, where);
                     masterId = (kind === 'bookmark' ? db.createBookmark({ ...details, masterParentId }) : db.createFolder({ ...details, masterParentId })).masterId;
+                    if (where.rescued) rescuedIds.add(masterId);
                 }
                 if (masterId) aliases[details.browserId] = masterId;
             } else {
                 const row = db.findSyncItem(kind, details);
                 if (!row) throw new CustomError('Item not found in this account and collection', 404, 'ITEM_NOT_FOUND');
                 masterId = row.masterId;
+                if (row.status !== 'active') {
+                    // Another browser deleted this item while this one edited it offline: the delete wins.
+                    const result = { success: true, type: kind, browserId: details.browserId, masterId, duplicate: false, superseded: 'deleted' };
+                    if (operationId) db.recordMutationReceipt(userId, collectionId, operationId, hash, result);
+                    results.push(result);
+                    continue;
+                }
                 if (change.type === 'DELETE') kind === 'bookmark' ? db.deleteBookmark(details) : db.deleteFolder({ ...details, recursive: true });
                 else if (change.type === 'UPDATE' || change.type === 'MOVE') {
                     if (data.title !== undefined && (typeof data.title !== 'string' || data.title.length > 10000)) throw new CustomError('Invalid title', 400, 'INVALID_ITEM');
                     if (kind === 'bookmark' && data.url !== undefined) safeBookmarkUrl(data.url);
-                    const masterParentId = data.parentId !== undefined || data.masterParentId !== undefined ? parent(userId, collectionId, data, instanceId, aliases) : undefined;
+                    const where: { rescued?: boolean } = {};
+                    const masterParentId = data.parentId !== undefined || data.masterParentId !== undefined ? parent(userId, collectionId, data, instanceId, aliases, where) : undefined;
                     kind === 'bookmark' ? db.updateBookmark({ ...details, masterParentId }) : db.updateFolder({ ...details, masterParentId });
+                    if (where.rescued) rescuedIds.add(masterId);
                 } else throw new CustomError('Unsupported change type', 400, 'INVALID_SYNC');
             }
             const result = { success: true, type: kind, browserId: details.browserId, masterId, duplicate };
@@ -87,7 +121,7 @@ export function applySync(userId: string, collectionId: string, body: any, maxim
             results.push(result);
         }
         limits(userId, maximum);
-        db.rememberUploadedRevisions(userId, collectionId, instanceId, revisionBefore, results.map(item => item.masterId));
+        db.rememberUploadedRevisions(userId, collectionId, instanceId, revisionBefore, results.map(item => item.masterId).filter(id => id && !rescuedIds.has(id)));
         db.markCollectionInitialized(userId, collectionId);
         db.createSyncHistory({ userId, deviceId: body.deviceId, collectionId, type: 'SYNC', status: 'SUCCESS',
             changesCount: results.length, details: { kind: 'push' }, metadata: body.metadata });

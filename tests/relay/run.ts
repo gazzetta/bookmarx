@@ -85,7 +85,7 @@ const child = spawn(process.execPath, [path.join(root, 'node_modules/@playwright
   cwd: root, stdio: 'inherit',
   env: {
     ...process.env, BOOKMARX_BASE_URL: 'http://localhost:3005', RELAY_RUN: run, RELAY_SCENARIO: scenarioId, RELAY_STEP: String(stepNo),
-    RELAY_BROWSER: browser, RELAY_OUT: out, ...(dbPath ? { BOOKMARX_TEST_SERVER_DATABASE: dbPath } : {}),
+    RELAY_BROWSER: browser, RELAY_OUT: out, RELAY_PROFILES: path.join(outDir, 'profiles'), ...(dbPath ? { BOOKMARX_TEST_SERVER_DATABASE: dbPath } : {}),
   },
 });
 const code: number = await new Promise(resolve => child.on('close', c => resolve(c ?? 1)));

@@ -43,8 +43,11 @@ const SPOOF_UA: Record<Spoof, string> = {
   opera: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 OPR/120.0.0.0',
 };
 
-export async function launchPeer(label: string, engine: Engine = 'chromium', spoof?: Spoof): Promise<Peer> {
-  const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), `bookmarx-peer-${label}-`));
+// opts.profileDir reuses (or creates) a fixed profile that close() keeps, so a later run can reopen the same browser.
+export async function launchPeer(label: string, engine: Engine = 'chromium', spoof?: Spoof, opts: { profileDir?: string } = {}): Promise<Peer> {
+  const keep = !!opts.profileDir;
+  const profileDir = opts.profileDir ?? fs.mkdtempSync(path.join(os.tmpdir(), `bookmarx-peer-${label}-`));
+  fs.mkdirSync(profileDir, { recursive: true });
   const context = await chromium.launchPersistentContext(profileDir, {
     headless: false,
     ...launchOptions(engine),
@@ -68,7 +71,7 @@ export async function launchPeer(label: string, engine: Engine = 'chromium', spo
     profileDir,
     async close() {
       await context.close();
-      fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 3 });
+      if (!keep) fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 3 });
     },
   };
 }

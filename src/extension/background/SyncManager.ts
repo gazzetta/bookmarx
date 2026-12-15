@@ -1126,11 +1126,11 @@ export class SyncManager {
      * Unlike overwriteFromMaster, this preserves local bookmarks and only applies
      * the delta (new/updated/deleted items from other browsers).
      */
-    public async syncDown(): Promise<{ success: boolean; data?: any; error?: string }> {
+    public async syncDown(): Promise<{ success: boolean; data?: any; error?: string; code?: string; upgradeUrl?: string }> {
         return this.withOperationLock(() => this.syncDownUnlocked());
     }
 
-    private async syncDownUnlocked(): Promise<{ success: boolean; data?: any; error?: string }> {
+    private async syncDownUnlocked(): Promise<{ success: boolean; data?: any; error?: string; code?: string; upgradeUrl?: string }> {
         const wasSuppressed = await this.storageManager.isQueueingSuppressed();
         await this.storageManager.setQueueingSuppressed(true);
 
@@ -1166,7 +1166,10 @@ export class SyncManager {
             }
 
             if (!response.ok) {
-                throw new Error(`Server returned ${response.status}`);
+                // Keep the server's reason (e.g. the free plan's browser limit) so the popup can show it with its upgrade link.
+                const body: any = await response.json().catch(() => null);
+                throw Object.assign(new Error(body?.error?.message || `Server returned ${response.status}`),
+                    { code: body?.error?.code, upgradeUrl: body?.error?.upgradeUrl });
             }
 
             const result = await response.json();
@@ -1471,9 +1474,12 @@ export class SyncManager {
 
         } catch (error) {
             console.error('Sync down error:', error);
+            const detail = error as { code?: string; upgradeUrl?: string };
             return {
                 success: false,
-                error: error instanceof Error ? error.message : 'Unknown error'
+                error: error instanceof Error ? error.message : 'Unknown error',
+                ...(detail?.code ? { code: detail.code } : {}),
+                ...(detail?.upgradeUrl ? { upgradeUrl: detail.upgradeUrl } : {})
             };
         } finally {
             try {

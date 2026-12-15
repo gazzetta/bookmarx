@@ -1664,6 +1664,39 @@ export class DatabaseService {
         return this.db.prepare(`SELECT * FROM ${table} WHERE ${where}`).get(...args);
     }
 
+    // A folder another browser deleted, referenced by masterId or by this browser's own id: the nearest
+    // ancestor that is still active, so an item created or moved into it offline is kept rather than lost.
+    // Returns null when the reference is unknown or the folder is not deleted.
+    public nearestActiveAncestorOfDeletedFolder(userId: string, collectionId: string, ref: { masterId?: string; browserId?: string; browserInstanceId?: string }): string | null {
+        let row: any = ref.masterId
+            ? this.db.prepare('SELECT masterId, masterParentId, status FROM folders WHERE masterId = ? AND userId = ? AND collectionId IS ?').get(ref.masterId, userId, collectionId)
+            : ref.browserId && ref.browserInstanceId
+                ? this.db.prepare(`SELECT masterId, masterParentId, status FROM folders WHERE browserId = ? AND browserInstanceId = ? AND userId = ? AND collectionId IS ?
+                    ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END LIMIT 1`).get(ref.browserId, ref.browserInstanceId, userId, collectionId)
+                : null;
+        if (!row || row.status === 'active') return null;
+        const seen = new Set<string>();
+        while (row && row.status !== 'active') {
+            if (!row.masterParentId || seen.has(row.masterId)) return null;
+            seen.add(row.masterId);
+            row = this.db.prepare('SELECT masterId, masterParentId, status FROM folders WHERE masterId = ? AND userId = ? AND collectionId IS ?').get(row.masterParentId, userId, collectionId);
+        }
+        return row ? row.masterId : null;
+    }
+
+    // Kind of an item that exists but was deleted, for edits that arrive after another browser's delete.
+    public findDeletedItemKind(ref: { masterId?: string; browserId?: string; browserInstanceId?: string }, userId: string): 'bookmark' | 'folder' | null {
+        for (const [kind, table] of [['bookmark', 'bookmarks'], ['folder', 'folders']] as const) {
+            const hit = ref.masterId
+                ? this.db.prepare(`SELECT 1 FROM ${table} WHERE masterId = ? AND userId = ? AND status = 'deleted' LIMIT 1`).get(ref.masterId, userId)
+                : ref.browserId && ref.browserInstanceId
+                    ? this.db.prepare(`SELECT 1 FROM ${table} WHERE browserId = ? AND browserInstanceId = ? AND userId = ? AND status = 'deleted' LIMIT 1`).get(ref.browserId, ref.browserInstanceId, userId)
+                    : null;
+            if (hit) return kind;
+        }
+        return null;
+    }
+
     public validateParent(userId: string, collectionId: string, parentId: string | null, itemId?: string): void {
         let current = parentId;
         const visited = new Set<string>();

@@ -708,10 +708,10 @@ class PopupManager {
                 }
                 await this.updateUI();
             } else {
-                throw new Error(result.error || 'Sync down failed');
+                throw Object.assign(new Error(result.error || 'Sync down failed'), { upgradeUrl: result.upgradeUrl });
             }
         } catch (error) {
-            this.showError((error as Error).message);
+            this.showError((error as Error).message, (error as { upgradeUrl?: string }).upgradeUrl);
         } finally {
             this.syncDownButton.textContent = '⬇ Sync Down';
         }

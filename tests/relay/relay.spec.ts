@@ -11,7 +11,8 @@ import { loginUser, type AuthState } from '../extension/_fixtures';
 import { launchPeer, seedAuth, sendFromPopup, inBackground, getStorage, retirePeer, waitFor, type Engine, type Peer } from '../extension/_peers';
 import { grantLocalTestPremium, verifyLocalTestEmail } from '../local-entitlements';
 import { currentPlatform } from '../browsers/registry';
-import { scenario, markers, type Op } from './scenarios';
+import * as path from 'node:path';
+import { scenario, markers, type Op, type Action } from './scenarios';
 
 declare const chrome: any;
 
@@ -21,6 +22,7 @@ const scenarioId = env('RELAY_SCENARIO');
 const stepNo = Number(env('RELAY_STEP'));
 const engine = env('RELAY_BROWSER') as Engine;
 const out = env('RELAY_OUT');
+const profilesDir = env('RELAY_PROFILES');
 const base = env('BOOKMARX_BASE_URL');
 const sc = scenario(scenarioId, run);
 const step = sc.steps[stepNo - 1];
@@ -53,7 +55,7 @@ async function account(): Promise<AuthState> {
       const db = process.env.BOOKMARX_TEST_SERVER_DATABASE;
       if (!db) throw new Error('Step 1 must run on the machine that runs npm run relay:server (it verifies the account in the database).');
       verifyLocalTestEmail(base, reg.data.user.id, email);
-      grantLocalTestPremium(base, reg.data.user.id, email);
+      if (sc.plan === 'premium') grantLocalTestPremium(base, reg.data.user.id, email);
     } else if (!/already registered/i.test(reg?.error?.message ?? '')) {
       throw new Error(`relay account registration failed: ${JSON.stringify(reg)}`);
     }
@@ -121,7 +123,7 @@ async function serverState(auth: AuthState): Promise<string[]> {
   return entries.sort();
 }
 
-async function applyOps(peer: Peer, ops: Op[]) {
+async function applyOps(peer: Peer, ops: Op[], label: string) {
   const before = ((await getStorage(peer)).changes ?? []).length;
   for (const op of ops) {
     await inBackground(peer, (a: any) => new Promise<void>((resolve, reject) => {
@@ -161,49 +163,84 @@ async function applyOps(peer: Peer, ops: Op[]) {
   }
   // Local bookmark events are queued asynchronously; wait until every op has reached the queue.
   const queued = await waitFor(async () => ((await getStorage(peer)).changes ?? []).length, n => n >= before + ops.length, 15000);
-  checks.push({ name: 'local changes queued', pass: queued >= before + ops.length, detail: `${queued - before} of ${ops.length}` });
+  checks.push({ name: `${label}local changes queued`, pass: queued >= before + ops.length, detail: `${queued - before} of ${ops.length}` });
+}
+
+// Remote-pending notifications the extension raised ("BookMarx: Updates available").
+async function remoteNotifications(peer: Peer): Promise<string[]> {
+  return inBackground<string[]>(peer, () => new Promise((resolve) => chrome.notifications.getAll((all: Record<string, boolean>) =>
+    resolve(Object.keys(all || {}).filter((id) => id.startsWith('bookmarx-remote-pending:'))))));
 }
 
 test(`relay ${scenarioId} step ${stepNo}`, async () => {
-  test.setTimeout(240_000);
+  test.setTimeout(300_000);
   const started = Date.now();
-  let peer: Peer | null = null;
+  const peers = new Map<string, Peer>();
+  const instanceIds: Record<string, string | undefined> = {};
   let error: string | undefined;
   try {
     if (!step) throw new Error(`${scenarioId} has ${sc.steps.length} steps; there is no step ${stepNo}`);
     const auth = await account();
-    // Check before acting: the server must already hold what the previous steps left.
-    compare('server before', step.before, await serverState(auth));
-    peer = await launchPeer(`relay-${scenarioId}-${stepNo}`, engine);
-    await seedAuth(peer, auth);
-    const pull = await sendFromPopup<any>(peer, { action: 'syncDown' });
-    // A brand-new account has nothing to pull; the extension refuses that, which is correct.
-    const emptyRefused = !step.before.length && /empty/i.test(String(pull?.error ?? ''));
-    checks.push({ name: 'pull', pass: !!pull?.success || emptyRefused, ...(pull?.success ? {} : { detail: JSON.stringify(pull).slice(0, 300) }) });
-    compare('browser after pull', step.before, await localState(peer));
-    if (step.ops.length) {
-      await applyOps(peer, step.ops);
-      compare('browser after changes', step.after, await localState(peer));
-      const up = await sendFromPopup<any>(peer, { action: 'syncNow' });
-      checks.push({ name: 'upload', pass: !!up?.success, ...(up?.success ? {} : { detail: JSON.stringify(up).slice(0, 300) }) });
-      await waitFor(() => serverState(auth), s => JSON.stringify(s) === JSON.stringify(step.after), 15000);
-    } else {
-      // A second pull must neither duplicate nor resurrect anything.
-      const again = await sendFromPopup<any>(peer, { action: 'syncDown' });
-      checks.push({ name: 'second pull', pass: !!again?.success });
-      compare('browser after second pull', step.after, await localState(peer));
+    const specs = step.peers ?? { main: {} };
+    const peer = async (name: string): Promise<Peer> => {
+      const open = peers.get(name);
+      if (open) return open;
+      const spec = specs[name] ?? {};
+      const kept = spec.keep ?? spec.resume;
+      const profileDir = kept ? path.join(profilesDir, `${currentPlatform()}-${engine}-${kept}`) : undefined;
+      if (spec.resume && !fs.existsSync(profileDir!)) {
+        throw new Error(`This step reopens the "${spec.resume}" browser profile kept by an earlier step, so it must run on the same machine and browser (${currentPlatform()}/${engine} has none).`);
+      }
+      const p = await launchPeer(`relay-${scenarioId}-${stepNo}-${name}`, engine, undefined, profileDir ? { profileDir } : {});
+      if (!spec.resume) await seedAuth(p, auth);
+      peers.set(name, p);
+      return p;
+    };
+    let n = 0;
+    for (const action of step.actions as Action[]) {
+      n++;
+      const name = action.peer ?? 'main';
+      const label = `${n}. ${name === 'main' ? '' : `[${name}] `}`;
+      if (action.do === 'expectServer') {
+        // The server may still be applying the last upload; allow a moment, then compare.
+        await waitFor(() => serverState(auth), s => JSON.stringify(s) === JSON.stringify(action.state), 10000);
+        compare(`${label}server holds`, action.state, await serverState(auth));
+      } else if (action.do === 'expectLocal') {
+        compare(`${label}browser holds`, action.state, await localState(await peer(name)));
+      } else if (action.do === 'pull') {
+        const r = await sendFromPopup<any>(await peer(name), { action: 'syncDown' });
+        const want = action.expect ?? 'ok';
+        // A brand-new account has nothing to pull and the extension refuses that, which is correct.
+        const pass = want === 'ok' ? !!r?.success
+          : want === 'empty' ? !!r?.success || /empty/i.test(String(r?.error ?? ''))
+          : !r?.success && r?.code === 'BROWSER_LIMIT_REACHED' && /limit/i.test(String(r?.error ?? '')) && !!r?.upgradeUrl;
+        checks.push({ name: `${label}pull${want === 'ok' ? '' : ` (expect ${want})`}`, pass, detail: JSON.stringify(r?.success ? r.data?.message ?? 'ok' : r?.error).slice(0, 300) });
+      } else if (action.do === 'upload') {
+        const r = await sendFromPopup<any>(await peer(name), { action: 'syncNow' });
+        const want = action.expect ?? 'ok';
+        const pass = want === 'ok' ? !!r?.success : !r?.success && r?.error?.code === want.code;
+        checks.push({ name: `${label}upload${want === 'ok' ? '' : ` (expect ${want.code})`}`, pass, ...(pass && want === 'ok' ? {} : { detail: JSON.stringify(r?.error ?? r).slice(0, 300) }) });
+      } else if (action.do === 'ops') {
+        await applyOps(await peer(name), action.ops, label);
+      } else if (action.do === 'expectNotification') {
+        const p = await peer(name);
+        const ids = await waitFor(() => remoteNotifications(p), ids => ids.length > 0, action.within);
+        const state = (await getStorage(p)).notificationState;
+        checks.push({ name: `${label}"updates available" notification`, pass: ids.length > 0, detail: `${ids.length} shown; notificationState ${JSON.stringify(state ?? null)}; waited up to ${action.within / 1000}s` });
+      }
     }
-    compare('server after', step.after, await serverState(auth));
   } catch (e) {
     error = (e as Error).message;
   } finally {
-    const storage = peer ? await getStorage(peer).catch(() => null) : null;
-    await retirePeer(peer, null);
+    for (const [name, p] of peers) {
+      instanceIds[name] = (await getStorage(p).catch(() => null))?.browserInstanceId;
+      await retirePeer(p, null);
+    }
     const pass = !error && checks.length > 0 && checks.every(c => c.pass);
     fs.writeFileSync(out, JSON.stringify({
       scenario: scenarioId, title: sc.title, step: stepNo, of: sc.steps.length, run, intended: step?.intended,
       ran: `${currentPlatform()}/${engine}`, description: step?.description, status: pass ? 'pass' : 'fail',
-      ...(error ? { error } : {}), browserInstanceId: storage?.browserInstanceId, durationMs: Date.now() - started, checks,
+      ...(error ? { error } : {}), browserInstanceIds: instanceIds, durationMs: Date.now() - started, checks,
     }, null, 2));
   }
   expect(error, error).toBeUndefined();
