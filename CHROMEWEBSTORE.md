@@ -94,9 +94,10 @@ The new Chrome Web Store Limited Use section must be deployed and visible at tha
 
 | Version | Date | Changes | Status |
 | --- | --- | --- | --- |
-| 1.0.0 | 2026-12-14 | Revalidated production bundle, refreshed build dependencies, packaged icons, production-only hosts and removal of development controls. | Draft |
+| 1.0.1 | 2026-12-15 | Extension fixes from cross-machine testing: a refused pull shows the server's reason and upgrade link; the upgrade prompt appears only for plan limits; "updates available" alerts fire again after a pull. Firefox add-on ID set to `extension@bookmarx.cc`. | To upload |
+| 1.0.0 | 2026-12-14 | Revalidated production bundle, refreshed build dependencies, packaged icons, production-only hosts and removal of development controls. | Draft (superseded by 1.0.1) |
 
-1.0.0 is uploaded to the draft. The upload ZIP strips the manifest `key` field (the store rejects it); the build folder keeps it for unpacked testing, so unpacked builds have a different ID from the store build. If the dashboard changes before upload, check its version history before submitting a package.
+1.0.1 (`release/bookmarx-chrome-1.0.1.zip`, SHA-256 `A3FB6CD3D67595402BF2800CB58F170ADE4DF5158CA06ECF3BEB2392C74C7F13`) replaces the 1.0.0 package in the draft. 1.0.0 was uploaded to the draft. The upload ZIP strips the manifest `key` field (the store rejects it); the build folder keeps it for unpacked testing, so unpacked builds have a different ID from the store build. If the dashboard changes before upload, check its version history before submitting a package.
 
 ## Reviewer instructions and remaining release requirements
 
