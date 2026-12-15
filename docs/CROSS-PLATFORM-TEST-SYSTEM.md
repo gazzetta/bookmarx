@@ -120,7 +120,16 @@ Submit for public review only when all of these hold:
    - **Account:** derived from the run ID (`relay-<id>@bookmarx.test`). Step 1 runs on the server's PC, verifies the account and grants it premium in the database.
    - **Checks:** each step checks the server tree, pulls, then checks the browser tree before acting. It applies its changes, uploads, and checks the server again. Trees are compared as sorted path lists, which catches duplicates, missing items and resurrected items. The root (bar/other) is checked on both sides. The test finds a browser's roots by their visible name: Opera's `folderType: other` root is "Imported Bookmarks", and its real "Other bookmarks" has id 5.
    - **Network:** Gary's PC needs the inbound firewall rule "BookMarx relay test server" (TCP 3015, LocalSubnet) and the home network set to Private. An old Public-only block rule for nvm's Node v24.16.0 otherwise overrides the allow rule.
-   - **Rehearsal on Windows** (Opera, Brave, Opera, Helium): all 4 steps pass. Firefox steps and R2 to R6 are still to do.
+   - **Rehearsal on Windows** (Opera, Brave, Opera, Helium): all 4 steps pass.
+   - Scenarios are lists of actions (pull, change, upload, check server, check browser, expect notification). A step can keep its browser profile and a later step on the same machine can reopen it, for offline edits and notifications. A step can also drive several profiles (R6).
+   - **R2** (offline edits on two machines) found a data-loss bug, now fixed (dc0fca9, deployed 15 Dec). If a browser edited an item offline while another browser deleted its folder, the server rejected the browser's whole upload (`SYNC_INCOMPLETE` "Parent folder is not in this collection"). Every retry failed the same way, so its unrelated offline changes were never saved. Now the delete wins over the edit, the rest of the upload applies, and an item created offline inside the deleted folder is kept in the nearest folder that still exists. That item is also sent back on the uploader's next pull. `tests/api/offline-delete-conflict.test.ts` pins this.
+   - **R4** also showed that a refused pull said only "Server returned 403". Pulls now carry the server's message, code and upgrade link, and the popup shows them.
+   - **15 Dec, across all three machines:**
+     - R2: Windows/Edge → macOS/Brave (offline) → Linux/Edge (deletes) → macOS/Brave (back online) → Windows/Edge (kept profile). Pass.
+     - R4: Windows → macOS → Linux refused with BROWSER_LIMIT_REACHED. Pass.
+     - R5: Windows → macOS (kept) → Linux uploads → macOS shows "Updates available" and pulls. Pass.
+     - R6: three Edge profiles on Windows. Pass.
+   - **Still to do:** R3 (export/import) and Firefox steps. The extension has no export or import; those live on the website (`/collections/:id/export`, `/import`), so R3 drives the website UI on each OS.
 5. Publish to trusted testers, then run the Level C checklists.
 6. Coordinator: a reusable T3 workflow or prompt that runs Level A everywhere, then the relays, then publishes the merged report.
 
